@@ -1,0 +1,41 @@
+from pathlib import Path
+
+import numpy as np
+from rlbot.agents.base_agent import BaseAgent, SimpleControllerState
+
+from policy import ACTION_REPEAT_TICKS, PolicyRunner, build_obs, controls_from_action
+
+
+class BallFollowerBot(BaseAgent):
+    def initialize_agent(self):
+        self.runner = PolicyRunner(Path(__file__).resolve().parent.parent)
+        self.ticks_left = 0
+        self.controls = SimpleControllerState()
+        if self.runner.policy is None:
+            self.logger.warning("Using heuristic until training completes: %s", self.runner.error)
+        else:
+            self.logger.info("Loaded checkpoint %s", self.runner.checkpoint.name)
+
+    def get_output(self, packet):
+        car = packet.game_cars[self.index]
+        ball = packet.game_ball
+        observation = build_obs(car, ball)
+
+        if self.ticks_left <= 0:
+            if self.runner.policy is not None:
+                action = self.runner.act(observation)
+            else:
+                # Observation indices 3 and 4 are forward/right alignment to the ball.
+                ahead, right = float(observation[3]), float(observation[4])
+                if ahead < -0.65:
+                    action = 1
+                elif right < -0.08:
+                    action = 2
+                elif right > 0.08:
+                    action = 3
+                else:
+                    action = 0
+            self.controls = controls_from_action(action)
+            self.ticks_left = ACTION_REPEAT_TICKS
+        self.ticks_left -= 1
+        return self.controls

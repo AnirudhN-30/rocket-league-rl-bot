@@ -1,0 +1,133 @@
+import math
+import random
+from typing import Any, Dict, List
+
+import numpy as np
+from rlgym.api import ActionParser, AgentID, DoneCondition, ObsBuilder, RewardFunction, StateMutator
+from rlgym.rocket_league import common_values
+from rlgym.rocket_league.api import GameState
+
+
+OBS_SIZE = 15
+ACTIONS = np.asarray([
+    [1, 0, 0, 0, 0, 0, 0, 0],    # forward
+    [-1, 0, 0, 0, 0, 0, 0, 0],   # reverse
+    [1, -1, 0, 0, 0, 0, 0, 0],   # forward + left
+    [1, 1, 0, 0, 0, 0, 0, 0],    # forward + right
+    [0, 0, 0, 0, 0, 0, 0, 0],    # coast
+    [-1, -1, 0, 0, 0, 0, 0, 0],   # reverse + left
+    [-1, 1, 0, 0, 0, 0, 0, 0],   # reverse + right
+    [1, -1, 0, 0, 0, 0, 0, 1],   # forward + left + powerslide
+    [1, 1, 0, 0, 0, 0, 0, 1],    # forward + right + powerslide
+], dtype=np.float32)
+
+
+def planar_observation(car, ball):
+    car_pos = car.position[:2]
+    ball_pos = ball.position[:2]
+    car_vel = car.linear_velocity[:2]
+    ball_vel = ball.linear_velocity[:2]
+    forward = car.forward[:2]
+    forward = forward / max(float(np.linalg.norm(forward)), 1e-6)
+    right = np.asarray([-forward[1], forward[0]], dtype=np.float32)
+    relative = ball_pos - car_pos
+    distance = float(np.linalg.norm(relative))
+    direction = relative / max(distance, 1e-6)
+    return np.asarray([
+        relative[0] / 4096, relative[1] / 5120, distance / 6500,
+        np.dot(direction, forward), np.dot(direction, right),
+        car_vel[0] / 2300, car_vel[1] / 2300,
+        np.dot(car_vel, forward) / 2300, np.dot(car_vel, right) / 2300,
+        ball_vel[0] / 6000, ball_vel[1] / 6000,
+        forward[0], forward[1], car_pos[0] / 4096, car_pos[1] / 5120,
+    ], dtype=np.float32)
+
+
+class GroundActionParser(ActionParser):
+    def get_action_space(self, agent):
+        return "discrete", len(ACTIONS)
+
+    def reset(self, agents, initial_state, shared_info):
+        pass
+
+    def parse_actions(self, actions, state, shared_info):
+        return {agent: ACTIONS[int(action)] for agent, action in actions.items()}
+
+
+class BallFollowerObs(ObsBuilder):
+    def get_obs_space(self, agent):
+        return "real", OBS_SIZE
+
+    def reset(self, agents, initial_state, shared_info):
+        pass
+
+    def build_obs(self, agents, state, shared_info):
+        return {agent: planar_observation(state.cars[agent].physics, state.ball) for agent in agents}
+
+
+class RandomBallAndCar(StateMutator):
+    def apply(self, state, shared_info):
+        ball_x = random.uniform(-3000, 3000)
+        ball_y = random.uniform(-4000, 4000)
+        state.ball.position = np.asarray([ball_x, ball_y, common_values.BALL_RESTING_HEIGHT], dtype=np.float32)
+        state.ball.linear_velocity = np.zeros(3, dtype=np.float32)
+        state.ball.angular_velocity = np.zeros(3, dtype=np.float32)
+
+        for car in state.cars.values():
+            angle = random.uniform(-math.pi, math.pi)
+            distance = random.uniform(900, 3500)
+            car_x = float(np.clip(ball_x + math.cos(angle) * distance, -3500, 3500))
+            car_y = float(np.clip(ball_y + math.sin(angle) * distance, -4500, 4500))
+            car.physics.position = np.asarray([car_x, car_y, 17], dtype=np.float32)
+            car.physics.euler_angles = np.asarray([0, random.uniform(-math.pi, math.pi), 0], dtype=np.float32)
+            car.physics.linear_velocity = np.zeros(3, dtype=np.float32)
+            car.physics.angular_velocity = np.zeros(3, dtype=np.float32)
+            car.boost_amount = 0
+            car.on_ground = True
+
+
+class TouchCondition(DoneCondition):
+    def reset(self, agents, initial_state, shared_info):
+        pass
+
+    def is_done(self, agents, state, shared_info):
+        return {agent: state.cars[agent].ball_touches > 0 for agent in agents}
+
+
+class FollowAndTouchReward(RewardFunction):
+    def reset(self, agents, initial_state, shared_info):
+        self.previous = {agent: self.distance(agent, initial_state) for agent in agents}
+
+    @staticmethod
+    def distance(agent, state):
+        return float(np.linalg.norm(state.ball.position[:2] - state.cars[agent].physics.position[:2]))
+
+    def get_rewards(self, agents, state, is_terminated, is_truncated, shared_info):
+        rewards = {}
+        for agent in agents:
+            distance = self.distance(agent, state)
+            progress = (self.previous.get(agent, distance) - distance) / 100.0
+            touch = state.cars[agent].ball_touches > 0
+            rewards[agent] = progress + (100.0 if touch else -0.002)
+            self.previous[agent] = distance
+        return rewards
+
+
+def build_env(action_repeat=8):
+    from rlgym.api import RLGym
+    from rlgym.rocket_league.action_parsers import RepeatAction
+    from rlgym.rocket_league.done_conditions import TimeoutCondition
+    from rlgym.rocket_league.sim import RocketSimEngine
+    from rlgym.rocket_league.state_mutators import FixedTeamSizeMutator, MutatorSequence
+    from rlgym_ppo.util import RLGymV2GymWrapper
+
+    env = RLGym(
+        state_mutator=MutatorSequence(FixedTeamSizeMutator(blue_size=1, orange_size=0), RandomBallAndCar()),
+        obs_builder=BallFollowerObs(),
+        action_parser=RepeatAction(GroundActionParser(), repeats=action_repeat),
+        reward_fn=FollowAndTouchReward(),
+        termination_cond=TouchCondition(),
+        truncation_cond=TimeoutCondition(timeout_seconds=20),
+        transition_engine=RocketSimEngine(),
+    )
+    return RLGymV2GymWrapper(env)

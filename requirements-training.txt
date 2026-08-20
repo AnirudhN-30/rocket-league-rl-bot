@@ -1,0 +1,4 @@
+rlgym[rl-sim]==2.0.1
+rlgym-ppo @ https://github.com/AechPro/rlgym-ppo/archive/refs/heads/main.zip
+torch
+numpy<2

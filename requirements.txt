@@ -1,0 +1,3 @@
+rlbot==1.*
+torch
+numpy<2
