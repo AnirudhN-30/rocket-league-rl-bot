@@ -102,6 +102,7 @@ def evaluate(
     episodes: int,
     scenario: str,
     checkpoint_dir: Path,
+    checkpoint: Path | None = None,
     random_policy: bool = False,
     seed: int = 12345,
 ) -> dict:
@@ -113,7 +114,9 @@ def evaluate(
     policy = None
 
     if not random_policy:
-        checkpoint = latest_checkpoint(checkpoint_dir)
+        checkpoint = checkpoint or latest_checkpoint(checkpoint_dir)
+        if not (checkpoint / "PPO_POLICY.pt").is_file():
+            raise FileNotFoundError(f"No PPO_POLICY.pt found in checkpoint {checkpoint}")
         policy = DiscreteFF(OBS_SIZE, len(ACTIONS), POLICY_LAYERS, "cpu")
         policy.load_state_dict(torch.load(checkpoint / "PPO_POLICY.pt", map_location="cpu", weights_only=True))
         policy.eval()
@@ -190,11 +193,17 @@ def main():
         default=Path("training/checkpoints/stage-02b-moving-ball"),
         help="directory containing numeric PPO checkpoint folders",
     )
+    parser.add_argument(
+        "--checkpoint",
+        type=Path,
+        help="specific numeric checkpoint folder to evaluate (prevents it changing during a run)",
+    )
     args = parser.parse_args()
     metrics = evaluate(
         episodes=args.episodes,
         scenario=args.scenario,
         checkpoint_dir=args.checkpoint_dir,
+        checkpoint=args.checkpoint,
         random_policy=args.random,
     )
     print(json.dumps(metrics, indent=2))

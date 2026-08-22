@@ -76,6 +76,11 @@ stage's evaluation tests on unseen randomized episodes.
 - **Graduation target:** At least 95% stationary, 90% slow, and 80% medium-speed
   success without losing Stage 2A performance.
 - **Checkpoint compatibility:** Resume the best Stage 2A nine-action checkpoint.
+- **Status:** Completed for the core curriculum. At 10M timesteps the policy
+  achieved 97.8% stationary, 98.2% slow, 98.2% medium, and 98.2% fast success
+  over 1,000 episodes each. Hard challenge results were 93.9% escaping, 94.4%
+  adverse momentum, and 94.2% combined challenge. Performance plateaued from
+  8M to 10M, while combined challenge improved from the 91.5% Stage 2A baseline.
 - **Challenge suite after graduation:** Evaluate shorter timeouts, distant starts,
   escaping balls, and adverse initial car momentum. Treat scenarios where the
   ball exceeds the unboosted car's speed as diagnostic rather than fair training
@@ -98,6 +103,8 @@ stage's evaluation tests on unseen randomized episodes.
   improvement in touch time on distant starts.
 - **Checkpoint compatibility:** The input and output layers change. Transfer of
   compatible hidden weights requires a migration script; normal resume is invalid.
+- **Status:** Next stage. Preserve both the 8M and 10M Stage 2B checkpoints before
+  changing observations or actions.
 
 ## Stage 3A — Full 3D Car Awareness
 

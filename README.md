@@ -30,7 +30,7 @@ second at 120 Hz.
 - One upright car and no opponent.
 - The car and ground ball are randomized every episode.
 - Stage 2B can mix stationary balls with configurable random planar velocity.
-- Episodes end on the first ball touch or after 20 simulated seconds.
+- Episodes end on the first ball touch or after a configurable timeout.
 - Reward is distance progress toward the ball, a small time penalty, and a
   large first-touch reward.
 - PPO uses a 15-input, two-layer `(256, 256)` policy network with nine outputs.
@@ -72,9 +72,7 @@ and check that action usage is not stuck at 100% on one action.
 The Stage 2A checkpoint at approximately five million timesteps achieved a
 98.1% touch success rate over 1,000 evaluation episodes. Coast and powerslide
 were not selected by the deterministic policy in this stationary-ball task;
-reverse-steering actions accounted for part of its behavior. Stage 2B will
-introduce moving balls to test interception and the expanded controls under
-more demanding conditions.
+reverse-steering actions accounted for part of its behavior.
 
 ## Stage 2B scenarios
 
@@ -99,11 +97,20 @@ Evaluate a saved Stage 2A checkpoint on any group:
 ```
 
 Stage 2B training uses an isolated checkpoint directory and retains stationary
-episodes to reduce forgetting:
+episodes to reduce forgetting. The final curriculum used 16 simulator
+processes, ball speeds up to 1,200 uu/s, varied spawn distances, adverse car
+momentum, and eight-second episodes. Training resumed the Stage 2A policy and
+reached approximately 10 million total timesteps.
+
+Run the complete reproducible evaluation suite with:
 
 ```powershell
-..\rocket\.venv-training\Scripts\python.exe training\train.py --timesteps 8000000 --processes 8 --minimum-ball-speed 0 --maximum-ball-speed 300 --stationary-probability 0.25 --checkpoint-dir training/checkpoints/stage-02b-moving-ball
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\Evaluate Stage 2B.ps1" -Episodes 1000
 ```
+
+The script selects one checkpoint at startup so concurrent training cannot
+change the policy between scenarios. It writes raw output plus CSV and JSON
+summaries under `results/stage-2b/<timestamp>`.
 
 The Stage 2A checkpoint at 5,000,129 timesteps already generalized strongly in
 the Stage 2B evaluation suite: 97.9% stationary, 98.1% slow, 98.2% medium, and
@@ -125,5 +132,32 @@ The harder evaluation suite provides that distinction:
 remains below the unboosted car's approximate maximum throttle speed. The
 `extreme` scenario is diagnostic only: balls can exceed the car's speed, making
 some episodes physically infeasible without boost.
+
+## Stage 2B final results
+
+The main curriculum scenarios passed comfortably. The three harder challenge
+scenarios finished marginally below the deliberately strict 95% target:
+
+| Scenario | Stage 2A baseline | 8M checkpoint | 10M checkpoint |
+|---|---:|---:|---:|
+| `stationary` | 97.9% | 97.8% | 97.8% |
+| `slow` | 98.1% | 98.2% | 98.2% |
+| `medium` | 98.2% | 98.2% | 98.2% |
+| `fast` | 98.1% | 98.2% | 98.2% |
+| `escaping` | 94.0% | 94.3% | 93.9% |
+| `adverse_momentum` | 94.0% | 94.4% | 94.4% |
+| `combined_challenge` | 91.5% | 94.0% | 94.2% |
+
+The 10M run preserved ordinary interception performance and substantially
+improved the combined challenge relative to Stage 2A, but it plateaued between
+8M and 10M. Preserve the 8M checkpoint for its best escaping-ball result and
+the 10M checkpoint for its best combined-challenge result. Coast and powerslide
+remain unused by the deterministic policy. More identical Stage 2B training is
+not justified without first categorizing the remaining timeout states.
+
+Development now proceeds to Stage 2C, where boost makes previously marginal or
+physically unreachable long-distance interceptions possible. Stage 2C changes
+both the observation and action dimensions, so its policy cannot be resumed
+normally from a Stage 2B checkpoint.
 
 Add `src/bot.cfg` to RLBot GUI to play the bot.
