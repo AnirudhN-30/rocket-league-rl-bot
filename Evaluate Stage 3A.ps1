@@ -2,7 +2,7 @@ param(
     [ValidateRange(1, 100000)]
     [int]$Episodes = 1000,
 
-    [string]$CheckpointDirectory = "training/checkpoints/stage-02b-moving-ball"
+    [string]$CheckpointDirectory = "training/checkpoints/stage-03a-3d-observations"
 )
 
 $ErrorActionPreference = "Stop"
@@ -46,7 +46,7 @@ $targets = [ordered]@{
 }
 
 $timestamp = Get-Date -Format "yyyyMMdd-HHmmss"
-$resultDirectory = Join-Path $projectRoot "results\stage-2b\$timestamp"
+$resultDirectory = Join-Path $projectRoot "results\stage-3a\$timestamp"
 New-Item -ItemType Directory -Path $resultDirectory -Force | Out-Null
 
 $rows = @()
@@ -107,7 +107,7 @@ $rows | Export-Csv -LiteralPath $csvPath -NoTypeInformation -Encoding utf8
 $rows | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $jsonPath -Encoding utf8
 
 Write-Host ""
-Write-Host "=== Stage 2B Summary ===" -ForegroundColor Green
+Write-Host "=== Stage 3A Summary ===" -ForegroundColor Green
 $rows | Format-Table -AutoSize
 
 $requiredScenariosPassed = @(
@@ -115,9 +115,9 @@ $requiredScenariosPassed = @(
 ).Count -eq 0
 
 if ($requiredScenariosPassed) {
-    Write-Host "All Stage 2B targets passed." -ForegroundColor Green
+    Write-Host "All Stage 3A targets passed." -ForegroundColor Green
 } else {
-    Write-Host "One or more Stage 2B targets need improvement." -ForegroundColor Yellow
+    Write-Host "One or more Stage 3A targets need improvement." -ForegroundColor Yellow
 }
 
 Write-Host ""

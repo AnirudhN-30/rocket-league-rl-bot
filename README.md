@@ -1,15 +1,14 @@
 # Ball Follower RL V2
 
 A sequential reinforcement-learning Rocket League project. The
-`stage-2b-moving-ball` branch implements moving-ball interception from the
-[development roadmap](STAGES.md), building on Stage 2A's expanded ground
-controls.
+`stage-3a-3d-observations` branch adds full 3D awareness while deliberately
+retaining the Stage 2C ground controls from the [development roadmap](STAGES.md).
 
 Its checkpoints and RLBot identity are isolated from the working V1 bot.
 
 ## Action space
 
-The policy has exactly nine discrete actions:
+The policy has exactly 12 discrete actions:
 
 0. Forward
 1. Reverse
@@ -20,8 +19,11 @@ The policy has exactly nine discrete actions:
 6. Reverse + steer right
 7. Forward + steer left + powerslide
 8. Forward + steer right + powerslide
+9. Forward + boost
+10. Forward + steer left + boost
+11. Forward + steer right + boost
 
-There is no boost, jump, or aerial control yet. An action is held for eight
+There is no jump or aerial control yet. An action is held for eight
 simulation ticks, giving the policy approximately 15 decisions per simulated
 second at 120 Hz.
 
@@ -33,7 +35,7 @@ second at 120 Hz.
 - Episodes end on the first ball touch or after a configurable timeout.
 - Reward is distance progress toward the ball, a small time penalty, and a
   large first-touch reward.
-- PPO uses a 15-input, two-layer `(256, 256)` policy network with nine outputs.
+- PPO uses a 31-input, two-layer `(256, 256)` policy network with 12 outputs.
 
 ## Set up and train
 
@@ -212,5 +214,60 @@ rate, average interception time, boost-action usage, and how many timesteps each
 approach needs to reach its best result. One run per approach is educational,
 but several runs with different random seeds are required before concluding
 that one initialization method is generally better.
+
+## Stage 3A: full 3D observations
+
+Stage 3A preserves observations 0-15 from Stage 2C and appends 15 values:
+
+| Index | Observation | Normalization |
+|---:|---|---:|
+| 16 | Ball height relative to car | `/ 2044` |
+| 17 | Car height | `/ 2044` |
+| 18 | Ball height | `/ 2044` |
+| 19 | Car vertical velocity | `/ 2300` |
+| 20 | Ball vertical velocity | `/ 6000` |
+| 21 | Car forward Z | unit vector |
+| 22-24 | Car up X, Y, Z | unit vector |
+| 25-27 | Car angular velocity X, Y, Z | `/ pi` |
+| 28 | On ground | `0` or `1` |
+| 29 | Jump used | `0` or `1` |
+| 30 | Double jump used | `0` or `1` |
+
+The actor is `31 -> 256 -> 256 -> 12`; the critic is
+`31 -> 256 -> 256 -> 1`. Transfer copies the original 16 input columns and all
+later layers from Stage 2C checkpoint `5000444`. The 15 new input columns start
+at zero, so the actor initially produces exactly the Stage 2C behavior. PPO
+optimizers and timestep counters start fresh.
+
+Train Stage 3A with the same ground curriculum used for the transfer baseline:
+
+```powershell
+..\rocket\.venv-training\Scripts\python.exe training\train.py `
+  --no-resume `
+  --transfer-from training/checkpoints/stage-02c-transfer/5000444 `
+  --checkpoint-dir training/checkpoints/stage-03a-3d-observations `
+  --timesteps 2000000 `
+  --processes 16 `
+  --minimum-ball-speed 0 `
+  --maximum-ball-speed 1200 `
+  --stationary-probability 0.15 `
+  --minimum-spawn-distance 1500 `
+  --maximum-spawn-distance 4500 `
+  --ball-away-probability 0.7 `
+  --minimum-car-speed 0 `
+  --maximum-car-speed 1400 `
+  --car-away-probability 0.7 `
+  --timeout-seconds 8
+```
+
+Evaluate all ground scenarios with:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\Evaluate Stage 3A.ps1" -Episodes 1000
+```
+
+Stage 3A passes if success remains within one percentage point of Stage 2C,
+mean interception time remains within 5%, and all 31 values stay finite. Stage
+3A does not add jumping; that belongs to Stage 3B after representation parity.
 
 Add `src/bot.cfg` to RLBot GUI to play the bot.

@@ -3,18 +3,18 @@ from functools import partial
 from pathlib import Path
 
 from environment import build_env
-from transfer_stage_2b import transfer_stage_2b_weights
+from transfer_stage_2c_to_3a import transfer_stage_2c_to_3a_weights
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Train the 12-action boosted ball follower with PPO.")
+    parser = argparse.ArgumentParser(description="Train the 31-observation Stage 3A policy with PPO.")
     parser.add_argument("--timesteps", type=int, default=5_000_000)
     parser.add_argument("--processes", type=int, default=8)
     parser.add_argument("--no-resume", action="store_true")
     parser.add_argument(
         "--transfer-from",
         type=Path,
-        help="Stage 2B numeric checkpoint folder used only to initialize Stage 2C weights",
+        help="Stage 2C numeric checkpoint folder used only to initialize Stage 3A weights",
     )
     parser.add_argument("--learning-rate", type=float, default=3e-4)
     parser.add_argument("--entropy", type=float, default=0.01)
@@ -31,7 +31,7 @@ def main():
     parser.add_argument("--timeout-seconds", type=float, default=20.0)
     parser.add_argument(
         "--checkpoint-dir",
-        default="training/checkpoints/stage-02c-boost",
+        default="training/checkpoints/stage-03a-3d-observations",
     )
     args = parser.parse_args()
     if args.transfer_from is not None and not args.no_resume:
@@ -79,7 +79,7 @@ def main():
         log_to_wandb=False,
     )
     if args.transfer_from is not None:
-        transfer_stage_2b_weights(learner, args.transfer_from)
+        transfer_stage_2c_to_3a_weights(learner, args.transfer_from)
     learner.learn()
 
 

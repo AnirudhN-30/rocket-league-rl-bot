@@ -117,8 +117,15 @@ def evaluate(
         checkpoint = checkpoint or latest_checkpoint(checkpoint_dir)
         if not (checkpoint / "PPO_POLICY.pt").is_file():
             raise FileNotFoundError(f"No PPO_POLICY.pt found in checkpoint {checkpoint}")
-        policy = DiscreteFF(OBS_SIZE, len(ACTIONS), POLICY_LAYERS, "cpu")
-        policy.load_state_dict(torch.load(checkpoint / "PPO_POLICY.pt", map_location="cpu", weights_only=True))
+        state_dict = torch.load(checkpoint / "PPO_POLICY.pt", map_location="cpu", weights_only=True)
+        policy_observation_count = int(state_dict["model.0.weight"].shape[1])
+        policy_action_count = int(state_dict["model.4.weight"].shape[0])
+        if policy_observation_count > OBS_SIZE or policy_action_count > len(ACTIONS):
+            raise ValueError(
+                f"checkpoint requires {policy_observation_count} observations and {policy_action_count} actions"
+            )
+        policy = DiscreteFF(policy_observation_count, policy_action_count, POLICY_LAYERS, "cpu")
+        policy.load_state_dict(state_dict)
         policy.eval()
 
     env = build_env(**scenario_settings)
@@ -133,7 +140,12 @@ def evaluate(
                 actions = np.asarray([np.random.randint(len(ACTIONS))], dtype=np.int32)
             else:
                 with torch.no_grad():
-                    probabilities = policy.model(torch.as_tensor(observation, dtype=torch.float32))
+                    probabilities = policy.model(
+                        torch.as_tensor(
+                            observation[:, :policy_observation_count],
+                            dtype=torch.float32,
+                        )
+                    )
                     actions = torch.argmax(probabilities, dim=-1).cpu().numpy()
             action_counts[int(actions[0])] += 1
             observation, _, terminated, truncated, _ = env.step(actions)
@@ -193,7 +205,7 @@ def main():
     parser.add_argument(
         "--checkpoint-dir",
         type=Path,
-        default=Path("training/checkpoints/stage-02b-moving-ball"),
+        default=Path("training/checkpoints/stage-03a-3d-observations"),
         help="directory containing numeric PPO checkpoint folders",
     )
     parser.add_argument(

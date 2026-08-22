@@ -8,11 +8,14 @@ from policy import ACTION_REPEAT_TICKS, PolicyRunner, build_obs, controls_from_a
 
 class BallFollowerBot(BaseAgent):
     def initialize_agent(self):
-        checkpoint_folder = (
-            "stage-02c-transfer"
-            if "transfer" in self.name.lower()
-            else "stage-02c-scratch"
-        )
+        if "stage 3a" in self.name.lower():
+            checkpoint_folder = "stage-03a-3d-observations"
+        else:
+            checkpoint_folder = (
+                "stage-02c-transfer"
+                if "transfer" in self.name.lower()
+                else "stage-02c-scratch"
+            )
         self.runner = PolicyRunner(
             Path(__file__).resolve().parent.parent,
             checkpoint_folder,

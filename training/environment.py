@@ -8,7 +8,7 @@ from rlgym.rocket_league import common_values
 from rlgym.rocket_league.api import GameState
 
 
-OBS_SIZE = 16
+OBS_SIZE = 31
 ACTIONS = np.asarray([
     [1, 0, 0, 0, 0, 0, 0, 0],    # forward
     [-1, 0, 0, 0, 0, 0, 0, 0],   # reverse
@@ -25,7 +25,8 @@ ACTIONS = np.asarray([
 ], dtype=np.float32)
 
 
-def planar_observation(car_physics, ball, boost_amount):
+def stage3_observation(car, ball):
+    car_physics = car.physics
     car_pos = car_physics.position[:2]
     ball_pos = ball.position[:2]
     car_vel = car_physics.linear_velocity[:2]
@@ -36,7 +37,8 @@ def planar_observation(car_physics, ball, boost_amount):
     relative = ball_pos - car_pos
     distance = float(np.linalg.norm(relative))
     direction = relative / max(distance, 1e-6)
-    car_boost = boost_amount / 100.0
+    car_boost = car.boost_amount / 100.0
+    relative_z = float(ball.position[2] - car_physics.position[2])
     return np.asarray([
         relative[0] / 4096, relative[1] / 5120, distance / 6500,
         np.dot(direction, forward), np.dot(direction, right),
@@ -45,6 +47,19 @@ def planar_observation(car_physics, ball, boost_amount):
         ball_vel[0] / 6000, ball_vel[1] / 6000,
         forward[0], forward[1], car_pos[0] / 4096, car_pos[1] / 5120,
         car_boost,
+        relative_z / 2044,
+        car_physics.position[2] / 2044,
+        ball.position[2] / 2044,
+        car_physics.linear_velocity[2] / 2300,
+        ball.linear_velocity[2] / 6000,
+        car_physics.forward[2],
+        car_physics.up[0], car_physics.up[1], car_physics.up[2],
+        car_physics.angular_velocity[0] / math.pi,
+        car_physics.angular_velocity[1] / math.pi,
+        car_physics.angular_velocity[2] / math.pi,
+        float(car.on_ground),
+        float(car.has_jumped),
+        float(car.has_double_jumped),
     ], dtype=np.float32)
 
 
@@ -68,11 +83,7 @@ class BallFollowerObs(ObsBuilder):
 
     def build_obs(self, agents, state, shared_info):
         return {
-            agent: planar_observation(
-                state.cars[agent].physics,
-                state.ball,
-                state.cars[agent].boost_amount,
-            )
+            agent: stage3_observation(state.cars[agent], state.ball)
             for agent in agents
         }
 
@@ -152,6 +163,8 @@ class RandomMovingBallAndCar(StateMutator):
             car.physics.angular_velocity = np.zeros(3, dtype=np.float32)
             car.boost_amount = 100
             car.on_ground = True
+            car.has_jumped = False
+            car.has_double_jumped = False
 
         if random.random() < self.stationary_probability:
             ball_speed = 0.0

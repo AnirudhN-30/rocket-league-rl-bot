@@ -66,7 +66,7 @@ def write_run(log_dir: Path, stage: str, observation_size: int, action_count: in
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Export the Stage 2B and Stage 2C policy graphs for TensorBoard."
+        description="Export policy graphs from Stage 2B through Stage 3A for TensorBoard."
     )
     parser.add_argument(
         "--log-dir",
@@ -77,9 +77,10 @@ def main() -> None:
 
     write_run(args.log_dir, "stage_2b", observation_size=15, action_count=9)
     write_run(args.log_dir, "stage_2c", observation_size=16, action_count=12)
+    write_run(args.log_dir, "stage_3a", observation_size=31, action_count=12)
 
     print(f"TensorBoard network logs written to: {args.log_dir.resolve()}")
-    print("Compare the stage_2b and stage_2c runs in the GRAPHS and TEXT tabs.")
+    print("Compare stage_2b, stage_2c, and stage_3a in the GRAPHS and TEXT tabs.")
 
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@ import numpy as np
 from rlbot.agents.base_agent import SimpleControllerState
 
 
-OBS_SIZE = 16
+OBS_SIZE = 31
 ACTION_REPEAT_TICKS = 8
 POLICY_LAYERS = (256, 256)
 
@@ -27,7 +27,9 @@ ACTIONS = np.asarray([
 
 
 def build_obs(car, ball) -> np.ndarray:
+    pitch = float(car.physics.rotation.pitch)
     yaw = float(car.physics.rotation.yaw)
+    roll = float(car.physics.rotation.roll)
     forward = np.asarray([np.cos(yaw), np.sin(yaw)], dtype=np.float32)
     right = np.asarray([-np.sin(yaw), np.cos(yaw)], dtype=np.float32)
     car_pos = np.asarray([car.physics.location.x, car.physics.location.y], dtype=np.float32)
@@ -39,6 +41,17 @@ def build_obs(car, ball) -> np.ndarray:
     direction = relative / max(distance, 1e-6)
     # RLBot's live PlayerInfo packet calls this field `boost` (0 to 100).
     car_boost = car.boost / 100.0
+    full_forward = np.asarray([
+        np.cos(pitch) * np.cos(yaw),
+        np.cos(pitch) * np.sin(yaw),
+        np.sin(pitch),
+    ], dtype=np.float32)
+    up = np.asarray([
+        -np.cos(yaw) * np.sin(pitch) * np.cos(roll) - np.sin(yaw) * np.sin(roll),
+        -np.sin(yaw) * np.sin(pitch) * np.cos(roll) + np.cos(yaw) * np.sin(roll),
+        np.cos(pitch) * np.cos(roll),
+    ], dtype=np.float32)
+    relative_z = float(ball.physics.location.z - car.physics.location.z)
 
     return np.asarray([
         relative[0] / 4096,
@@ -57,6 +70,19 @@ def build_obs(car, ball) -> np.ndarray:
         car_pos[0] / 4096,
         car_pos[1] / 5120,
         car_boost,
+        relative_z / 2044,
+        car.physics.location.z / 2044,
+        ball.physics.location.z / 2044,
+        car.physics.velocity.z / 2300,
+        ball.physics.velocity.z / 6000,
+        full_forward[2],
+        up[0], up[1], up[2],
+        car.physics.angular_velocity.x / np.pi,
+        car.physics.angular_velocity.y / np.pi,
+        car.physics.angular_velocity.z / np.pi,
+        float(car.has_wheel_contact),
+        float(car.jumped),
+        float(car.double_jumped),
     ], dtype=np.float32)
 
 
@@ -110,24 +136,37 @@ class PolicyRunner:
             import torch
             import torch.nn as nn
 
+            state_dict = torch.load(
+                checkpoint / "PPO_POLICY.pt",
+                map_location="cpu",
+                weights_only=True,
+            )
+            input_count = int(state_dict["model.0.weight"].shape[1])
+            action_count = int(state_dict["model.4.weight"].shape[0])
+            if input_count > OBS_SIZE or action_count > len(ACTIONS):
+                raise ValueError(
+                    f"checkpoint requires {input_count} observations and {action_count} actions"
+                )
+
             class DiscretePolicy(nn.Module):
-                def __init__(self):
+                def __init__(self, observation_count, output_count):
                     super().__init__()
                     layers = []
-                    previous = OBS_SIZE
+                    previous = observation_count
                     for width in POLICY_LAYERS:
                         layers += [nn.Linear(previous, width), nn.ReLU()]
                         previous = width
                     layers += [
-                        nn.Linear(previous, len(ACTIONS)),
+                        nn.Linear(previous, output_count),
                         nn.Softmax(dim=-1),
                     ]
                     self.model = nn.Sequential(*layers)
 
-            self.policy = DiscretePolicy()
-            self.policy.load_state_dict(torch.load(checkpoint / "PPO_POLICY.pt", map_location="cpu", weights_only=True))
+            self.policy = DiscretePolicy(input_count, action_count)
+            self.policy.load_state_dict(state_dict)
             self.policy.eval()
             self.checkpoint = checkpoint
+            self.input_count = input_count
         except Exception as exc:
             self.policy = None
             self.error = str(exc)
@@ -136,6 +175,6 @@ class PolicyRunner:
         import torch
         with torch.no_grad():
             probabilities = self.policy.model(
-                torch.as_tensor(observation, dtype=torch.float32)
+                torch.as_tensor(observation[:self.input_count], dtype=torch.float32)
             )
         return int(torch.argmax(probabilities).item())

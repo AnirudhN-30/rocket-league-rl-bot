@@ -14,10 +14,14 @@ stationary_env = build_env(
     stationary_probability=1.0,
 )
 observations = stationary_env.reset()
-assert OBS_SIZE == 16, OBS_SIZE
+assert OBS_SIZE == 31, OBS_SIZE
 assert len(ACTIONS) == 12, len(ACTIONS)
 assert observations.shape == (1, OBS_SIZE), observations.shape
 assert observations[0, 15] == 1.0, observations[0, 15]
+assert np.all(np.isfinite(observations)), observations
+assert np.allclose(observations[0, 22:25], [0.0, 0.0, 1.0]), observations[0, 22:25]
+assert np.allclose(observations[0, 25:28], 0.0), observations[0, 25:28]
+assert np.array_equal(observations[0, 28:31], [1.0, 0.0, 0.0]), observations[0, 28:31]
 assert current_ball_speed(stationary_env) == 0.0
 
 for action in range(len(ACTIONS)):

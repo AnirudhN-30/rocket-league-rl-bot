@@ -124,6 +124,9 @@ stage's evaluation tests on unseen randomized episodes.
   observation representation.
 - **Reason for this stage:** Separate the observation change from the jump-action
   change so representation problems are easier to detect.
+- **Status:** Implemented with 31 observations and the existing 12 actions.
+  Stage 2C actor and critic weights can be transferred while the 15 appended
+  input columns initialize to zero. Training and graduation evaluation remain.
 
 ## Stage 3B — Jumping, Flipping, and Recovery
 
