@@ -4,11 +4,14 @@ import numpy as np
 from rlbot.agents.base_agent import BaseAgent, SimpleControllerState
 
 from policy import ACTION_REPEAT_TICKS, PolicyRunner, build_obs, controls_from_action
+from control_scheme import legacy_index_to_multidiscrete
 
 
 class BallFollowerBot(BaseAgent):
     def initialize_agent(self):
-        if "stage 3a" in self.name.lower():
+        if "stage 3b" in self.name.lower():
+            checkpoint_folder = "stage-03b-multidiscrete-ground"
+        elif "stage 3a" in self.name.lower():
             checkpoint_folder = "stage-03a-3d-observations"
         else:
             checkpoint_folder = (
@@ -50,6 +53,7 @@ class BallFollowerBot(BaseAgent):
                     action = 3
                 else:
                     action = 0
+                action = legacy_index_to_multidiscrete(action)
             self.controls = controls_from_action(action)
             self.ticks_left = ACTION_REPEAT_TICKS
         self.ticks_left -= 1

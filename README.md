@@ -1,29 +1,29 @@
 # Ball Follower RL V2
 
 A sequential reinforcement-learning Rocket League project. The
-`stage-3a-3d-observations` branch adds full 3D awareness while deliberately
-retaining the Stage 2C ground controls from the [development roadmap](STAGES.md).
+`stage-3b-jump-recovery` branch introduces a factorized controller on top of
+Stage 3A's 3D awareness from the [development roadmap](STAGES.md).
 
 Its checkpoints and RLBot identity are isolated from the working V1 bot.
 
 ## Action space
 
-The policy has exactly 12 discrete actions:
+The policy makes eight simultaneous categorical decisions:
 
-0. Forward
-1. Reverse
-2. Forward + steer left
-3. Forward + steer right
-4. Coast
-5. Reverse + steer left
-6. Reverse + steer right
-7. Forward + steer left + powerslide
-8. Forward + steer right + powerslide
-9. Forward + boost
-10. Forward + steer left + boost
-11. Forward + steer right + boost
+| Head | Choices |
+|---|---|
+| Throttle | reverse, coast, forward |
+| Steer | left, neutral, right |
+| Yaw | left, neutral, right |
+| Pitch | down, neutral, up |
+| Roll | left, neutral, right |
+| Jump | off, on |
+| Boost | off, on |
+| Handbrake | off, on |
 
-There is no jump or aerial control yet. An action is held for eight
+This is `MultiDiscrete([3,3,3,3,3,2,2,2])`: 21 logits represent 1,944
+possible combinations. During ground parity, yaw, pitch, roll, and jump are
+forced to neutral after selection. An action is held for eight
 simulation ticks, giving the policy approximately 15 decisions per simulated
 second at 120 Hz.
 
@@ -35,7 +35,8 @@ second at 120 Hz.
 - Episodes end on the first ball touch or after a configurable timeout.
 - Reward is distance progress toward the ball, a small time penalty, and a
   large first-touch reward.
-- PPO uses a 31-input, two-layer `(256, 256)` policy network with 12 outputs.
+- PPO uses a 31-input, two-layer `(256, 256)` policy network with 21 logits
+  split into eight categorical distributions.
 
 ## Set up and train
 
@@ -263,7 +264,9 @@ Train Stage 3A with the same ground curriculum used for the transfer baseline:
 Evaluate all ground scenarios with:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\Evaluate Stage 3A.ps1" -Episodes 1000
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\Evaluate Stage 3B Ground.ps1" `
+  -CheckpointDirectory training/checkpoints/stage-03a-3d-observations `
+  -Episodes 1000
 ```
 
 Stage 3A passes if success remains within one percentage point of Stage 2C,
@@ -295,5 +298,59 @@ because those flags never change in the ground-only Stage 3A environment.
 The hard challenge scenarios remain diagnostic and slightly below their strict
 95% thresholds; Stage 3A graduation measures parity with Stage 2C. Preserve
 checkpoint `2000188` as the input to Stage 3B.
+
+## Stage 3B-0: MultiDiscrete ground parity
+
+The actor changes from one 12-way categorical distribution to eight control
+heads containing 21 total logits:
+
+```text
+Stage 3A: 31 -> 256 -> 256 -> 12 actions
+Stage 3B: 31 -> 256 -> 256 -> 21 branch logits
+```
+
+The two actor feature layers and complete critic transfer from Stage 3A. The
+new output layer and both optimizers start fresh because the old and new output
+semantics are incompatible. A project-owned Gym wrapper supplies the
+`MultiDiscrete` action space missing from the installed RLGym compatibility
+wrapper. One shared decoder is used by training, evaluation, and RLBot.
+
+Train the ground-parity policy without `--enable-air-actions`:
+
+```powershell
+..\rocket\.venv-training\Scripts\python.exe training\train.py `
+  --no-resume `
+  --transfer-from training/checkpoints/stage-03a-3d-observations/2000188 `
+  --checkpoint-dir training/checkpoints/stage-03b-multidiscrete-ground `
+  --timesteps 3000000 `
+  --processes 16 `
+  --entropy 0.0035 `
+  --minimum-ball-speed 0 `
+  --maximum-ball-speed 1200 `
+  --stationary-probability 0.15 `
+  --minimum-spawn-distance 1500 `
+  --maximum-spawn-distance 4500 `
+  --ball-away-probability 0.7 `
+  --minimum-car-speed 0 `
+  --maximum-car-speed 1400 `
+  --car-away-probability 0.7 `
+  --timeout-seconds 8
+```
+
+Eight branch entropies are summed by PPO, so `0.0035` keeps the maximum entropy
+bonus close to the earlier single-head `0.01` setting. Evaluation reports
+per-head usage, reverse-plus-boost rate, control changes, steering reversals,
+unique combinations, and requests for masked controls:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass `
+  -File ".\Evaluate Stage 3B Ground.ps1" `
+  -Episodes 1000
+```
+
+Ground parity requires success within one percentage point of Stage 3A,
+interception time within 5%, applied jump usage exactly zero, and no persistent
+reverse-plus-boost behavior. Only after parity do we enable jump and introduce
+elevated-ball scenarios.
 
 Add `src/bot.cfg` to RLBot GUI to play the bot.

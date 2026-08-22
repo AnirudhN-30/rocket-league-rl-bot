@@ -1,6 +1,11 @@
 import numpy as np
+import sys
+from pathlib import Path
 
-from environment import ACTIONS, OBS_SIZE, build_env
+from environment import OBS_SIZE, build_env
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from control_scheme import BRANCH_SIZES, NEUTRAL_GROUND_ACTION, decode_multidiscrete
 
 
 def current_ball_speed(env) -> float:
@@ -15,7 +20,7 @@ stationary_env = build_env(
 )
 observations = stationary_env.reset()
 assert OBS_SIZE == 31, OBS_SIZE
-assert len(ACTIONS) == 12, len(ACTIONS)
+assert np.array_equal(stationary_env.action_space.nvec, BRANCH_SIZES)
 assert observations.shape == (1, OBS_SIZE), observations.shape
 assert observations[0, 15] == 1.0, observations[0, 15]
 assert np.all(np.isfinite(observations)), observations
@@ -24,7 +29,32 @@ assert np.allclose(observations[0, 25:28], 0.0), observations[0, 25:28]
 assert np.array_equal(observations[0, 28:31], [1.0, 0.0, 0.0]), observations[0, 28:31]
 assert current_ball_speed(stationary_env) == 0.0
 
-for action in range(len(ACTIONS)):
+for branch, branch_size in enumerate(BRANCH_SIZES):
+    for choice in range(int(branch_size)):
+        action = NEUTRAL_GROUND_ACTION.copy()
+        action[branch] = choice
+        observations, rewards, terminated, truncated, info = stationary_env.step(
+            action[np.newaxis, :]
+        )
+        assert observations.shape == (1, OBS_SIZE)
+        if terminated or truncated:
+            observations = stationary_env.reset()
+
+air_request = np.asarray([2, 2, 2, 2, 2, 1, 1, 1])
+ground_controls = decode_multidiscrete(air_request, enable_air_actions=False)
+air_controls = decode_multidiscrete(air_request, enable_air_actions=True)
+assert np.array_equal(ground_controls, [1, 1, 0, 0, 0, 0, 1, 1])
+assert np.array_equal(air_controls, [1, 1, 1, 1, 1, 1, 1, 1])
+
+for invalid in (np.full(8, -1), BRANCH_SIZES.copy()):
+    try:
+        decode_multidiscrete(invalid)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError(f"invalid action was accepted: {invalid}")
+
+for action in (NEUTRAL_GROUND_ACTION, BRANCH_SIZES - 1):
     observations, rewards, terminated, truncated, info = stationary_env.step(
         np.asarray([action])
     )
@@ -70,5 +100,5 @@ challenge_env.close()
 
 print(
     f"Smoke test passed: observation size {OBS_SIZE}, "
-    f"exactly {len(ACTIONS)} discrete actions, and valid stationary/slow/challenge states."
+    f"MultiDiscrete branches {BRANCH_SIZES.tolist()}, masking, and scenario states are valid."
 )

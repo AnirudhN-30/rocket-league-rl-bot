@@ -1,17 +1,38 @@
 import argparse
 import json
 import random
+import sys
 from pathlib import Path
 
 import numpy as np
 import torch
 from rlgym_ppo.ppo.discrete_policy import DiscreteFF
+from rlgym_ppo.ppo.multi_discrete_policy import MultiDiscreteFF
 
-from environment import ACTIONS, OBS_SIZE, build_env
+from environment import OBS_SIZE, build_env
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from control_scheme import (
+    BRANCH_SIZES,
+    decode_multidiscrete,
+    legacy_index_to_multidiscrete,
+    logits_to_multidiscrete,
+)
 
 
 POLICY_LAYERS = (256, 256)
 SECONDS_PER_STEP = 8 / 120
+CONTROL_LABELS = (
+    ("reverse", "coast", "forward"),
+    ("left", "neutral", "right"),
+    ("left", "neutral", "right"),
+    ("down", "neutral", "up"),
+    ("left", "neutral", "right"),
+    ("off", "on"),
+    ("off", "on"),
+    ("off", "on"),
+)
+CONTROL_NAMES = ("throttle", "steer", "yaw", "pitch", "roll", "jump", "boost", "handbrake")
 SCENARIOS = {
     "stationary": {
         "minimum_ball_speed": 0.0,
@@ -112,6 +133,7 @@ def evaluate(
     torch.manual_seed(seed)
     checkpoint = None
     policy = None
+    multidiscrete_policy = True
 
     if not random_policy:
         checkpoint = checkpoint or latest_checkpoint(checkpoint_dir)
@@ -119,35 +141,76 @@ def evaluate(
             raise FileNotFoundError(f"No PPO_POLICY.pt found in checkpoint {checkpoint}")
         state_dict = torch.load(checkpoint / "PPO_POLICY.pt", map_location="cpu", weights_only=True)
         policy_observation_count = int(state_dict["model.0.weight"].shape[1])
-        policy_action_count = int(state_dict["model.4.weight"].shape[0])
-        if policy_observation_count > OBS_SIZE or policy_action_count > len(ACTIONS):
+        policy_output_count = int(state_dict["model.4.weight"].shape[0])
+        if policy_observation_count > OBS_SIZE or policy_output_count not in (12, 21):
             raise ValueError(
-                f"checkpoint requires {policy_observation_count} observations and {policy_action_count} actions"
+                f"checkpoint requires {policy_observation_count} observations and {policy_output_count} outputs"
             )
-        policy = DiscreteFF(policy_observation_count, policy_action_count, POLICY_LAYERS, "cpu")
+        multidiscrete_policy = policy_output_count == 21
+        if multidiscrete_policy:
+            policy = MultiDiscreteFF(policy_observation_count, POLICY_LAYERS, "cpu")
+        else:
+            policy = DiscreteFF(policy_observation_count, policy_output_count, POLICY_LAYERS, "cpu")
         policy.load_state_dict(state_dict)
         policy.eval()
 
     env = build_env(**scenario_settings)
     successes = 0
     total_success_steps = 0
-    action_counts = np.zeros(len(ACTIONS), dtype=np.int64)
+    control_counts = [np.zeros(int(size), dtype=np.int64) for size in BRANCH_SIZES]
+    unique_combinations = set()
+    reverse_boost_steps = 0
+    control_changes = 0
+    steering_reversals = 0
+    requested_masked_controls = 0
+    total_steps = 0
 
     for _ in range(episodes):
         observation = env.reset()
+        previous_action = None
+        previous_steer_direction = 0
         for step in range(300):  # 300 * 8 ticks / 120 Hz = 20 seconds
             if random_policy:
-                actions = np.asarray([np.random.randint(len(ACTIONS))], dtype=np.int32)
+                action = np.asarray(
+                    [np.random.randint(int(size)) for size in BRANCH_SIZES],
+                    dtype=np.int64,
+                )
             else:
                 with torch.no_grad():
-                    probabilities = policy.model(
+                    output = policy.model(
                         torch.as_tensor(
                             observation[:, :policy_observation_count],
                             dtype=torch.float32,
                         )
                     )
-                    actions = torch.argmax(probabilities, dim=-1).cpu().numpy()
-            action_counts[int(actions[0])] += 1
+                if multidiscrete_policy:
+                    action = logits_to_multidiscrete(output[0].cpu().numpy())
+                else:
+                    action = legacy_index_to_multidiscrete(int(torch.argmax(output[0]).item()))
+
+            for branch, choice in enumerate(action):
+                control_counts[branch][int(choice)] += 1
+            unique_combinations.add(tuple(int(choice) for choice in action))
+            controls = decode_multidiscrete(action, enable_air_actions=False)
+            if controls[0] < 0 and controls[6] > 0:
+                reverse_boost_steps += 1
+            requested_masked_controls += int(
+                action[2] != 1 or action[3] != 1 or action[4] != 1 or action[5] != 0
+            )
+            if previous_action is not None and not np.array_equal(action, previous_action):
+                control_changes += 1
+            steer_direction = int(np.sign(controls[1]))
+            if (
+                steer_direction != 0
+                and previous_steer_direction != 0
+                and steer_direction != previous_steer_direction
+            ):
+                steering_reversals += 1
+            if steer_direction != 0:
+                previous_steer_direction = steer_direction
+            previous_action = action.copy()
+            total_steps += 1
+            actions = action[np.newaxis, :]
             observation, _, terminated, truncated, _ = env.step(actions)
             if terminated:
                 successes += 1
@@ -158,7 +221,15 @@ def evaluate(
 
     env.close()
     success_rate = successes / max(episodes, 1)
-    action_total = max(int(action_counts.sum()), 1)
+    action_total = max(total_steps, 1)
+    total_seconds = max(total_steps * SECONDS_PER_STEP, SECONDS_PER_STEP)
+    usage = {
+        name: {
+            label: float(control_counts[index][choice] / action_total)
+            for choice, label in enumerate(CONTROL_LABELS[index])
+        }
+        for index, name in enumerate(CONTROL_NAMES)
+    }
     return {
         "policy": "random baseline" if random_policy else f"checkpoint {checkpoint.name}",
         "scenario": scenario,
@@ -175,20 +246,13 @@ def evaluate(
         "average_seconds_to_touch": (
             total_success_steps / successes * SECONDS_PER_STEP if successes else None
         ),
-        "action_usage": {
-            "forward": float(action_counts[0] / action_total),
-            "reverse": float(action_counts[1] / action_total),
-            "forward_left": float(action_counts[2] / action_total),
-            "forward_right": float(action_counts[3] / action_total),
-            "coast": float(action_counts[4] / action_total),
-            "reverse_left": float(action_counts[5] / action_total),
-            "reverse_right": float(action_counts[6] / action_total),
-            "powerslide_left": float(action_counts[7] / action_total),
-            "powerslide_right": float(action_counts[8] / action_total),
-            "boost_forward": float(action_counts[9] / action_total),
-            "boost_forward_left": float(action_counts[10] / action_total),
-            "boost_forward_right": float(action_counts[11] / action_total),
-        },
+        "control_usage": usage,
+        "reverse_plus_boost_rate": reverse_boost_steps / action_total,
+        "control_changes_per_second": control_changes / total_seconds,
+        "steering_reversals_per_second": steering_reversals / total_seconds,
+        "unique_control_combinations": len(unique_combinations),
+        "requested_masked_control_rate": requested_masked_controls / action_total,
+        "applied_jump_rate": 0.0,
     }
 
 
@@ -205,7 +269,7 @@ def main():
     parser.add_argument(
         "--checkpoint-dir",
         type=Path,
-        default=Path("training/checkpoints/stage-03a-3d-observations"),
+        default=Path("training/checkpoints/stage-03b-multidiscrete-ground"),
         help="directory containing numeric PPO checkpoint folders",
     )
     parser.add_argument(

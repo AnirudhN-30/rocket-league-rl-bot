@@ -1,5 +1,7 @@
 import math
 import random
+import sys
+from pathlib import Path
 from typing import Any, Dict, List
 
 import numpy as np
@@ -7,22 +9,11 @@ from rlgym.api import ActionParser, AgentID, DoneCondition, ObsBuilder, RewardFu
 from rlgym.rocket_league import common_values
 from rlgym.rocket_league.api import GameState
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from control_scheme import BRANCH_SIZES, decode_multidiscrete
+
 
 OBS_SIZE = 31
-ACTIONS = np.asarray([
-    [1, 0, 0, 0, 0, 0, 0, 0],    # forward
-    [-1, 0, 0, 0, 0, 0, 0, 0],   # reverse
-    [1, -1, 0, 0, 0, 0, 0, 0],   # forward + left
-    [1, 1, 0, 0, 0, 0, 0, 0],    # forward + right
-    [0, 0, 0, 0, 0, 0, 0, 0],    # coast
-    [-1, -1, 0, 0, 0, 0, 0, 0],   # reverse + left
-    [-1, 1, 0, 0, 0, 0, 0, 0],   # reverse + right
-    [1, -1, 0, 0, 0, 0, 0, 1],   # forward + left + powerslide
-    [1, 1, 0, 0, 0, 0, 0, 1],    # forward + right + powerslide
-    [1, 0, 0, 0, 0, 0, 1, 0],   # forward + boost
-    [1, -1, 0, 0, 0, 0, 1, 0],   # forward + left + boost
-    [1, 1, 0, 0, 0, 0, 1, 0],   # forward + right + boost
-], dtype=np.float32)
 
 
 def stage3_observation(car, ball):
@@ -63,15 +54,21 @@ def stage3_observation(car, ball):
     ], dtype=np.float32)
 
 
-class GroundActionParser(ActionParser):
+class FactorizedActionParser(ActionParser):
+    def __init__(self, enable_air_actions=False):
+        self.enable_air_actions = enable_air_actions
+
     def get_action_space(self, agent):
-        return "discrete", len(ACTIONS)
+        return "multi-discrete", tuple(int(size) for size in BRANCH_SIZES)
 
     def reset(self, agents, initial_state, shared_info):
         pass
 
     def parse_actions(self, actions, state, shared_info):
-        return {agent: ACTIONS[int(action)] for agent, action in actions.items()}
+        return {
+            agent: decode_multidiscrete(action, self.enable_air_actions)
+            for agent, action in actions.items()
+        }
 
 
 class BallFollowerObs(ObsBuilder):
@@ -235,13 +232,14 @@ def build_env(
     maximum_car_speed=0.0,
     car_away_probability=0.0,
     timeout_seconds=20.0,
+    enable_air_actions=False,
 ):
     from rlgym.api import RLGym
     from rlgym.rocket_league.action_parsers import RepeatAction
     from rlgym.rocket_league.done_conditions import TimeoutCondition
     from rlgym.rocket_league.sim import RocketSimEngine
     from rlgym.rocket_league.state_mutators import FixedTeamSizeMutator, MutatorSequence
-    from rlgym_ppo.util import RLGymV2GymWrapper
+    from gym_wrapper import RLGymV2MultiDiscreteWrapper
 
     env = RLGym(
         state_mutator=MutatorSequence(
@@ -259,10 +257,13 @@ def build_env(
             ),
         ),
         obs_builder=BallFollowerObs(),
-        action_parser=RepeatAction(GroundActionParser(), repeats=action_repeat),
+        action_parser=RepeatAction(
+            FactorizedActionParser(enable_air_actions=enable_air_actions),
+            repeats=action_repeat,
+        ),
         reward_fn=FollowAndTouchReward(),
         termination_cond=TouchCondition(),
         truncation_cond=TimeoutCondition(timeout_seconds=timeout_seconds),
         transition_engine=RocketSimEngine(),
     )
-    return RLGymV2GymWrapper(env)
+    return RLGymV2MultiDiscreteWrapper(env)

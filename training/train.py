@@ -3,21 +3,26 @@ from functools import partial
 from pathlib import Path
 
 from environment import build_env
-from transfer_stage_2c_to_3a import transfer_stage_2c_to_3a_weights
+from transfer_stage_3a_to_3b import transfer_stage_3a_to_3b_weights
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Train the 31-observation Stage 3A policy with PPO.")
+    parser = argparse.ArgumentParser(description="Train the Stage 3B MultiDiscrete policy with PPO.")
     parser.add_argument("--timesteps", type=int, default=5_000_000)
     parser.add_argument("--processes", type=int, default=8)
     parser.add_argument("--no-resume", action="store_true")
     parser.add_argument(
         "--transfer-from",
         type=Path,
-        help="Stage 2C numeric checkpoint folder used only to initialize Stage 3A weights",
+        help="Stage 3A numeric checkpoint folder used to initialize Stage 3B representation weights",
     )
     parser.add_argument("--learning-rate", type=float, default=3e-4)
-    parser.add_argument("--entropy", type=float, default=0.01)
+    parser.add_argument(
+        "--entropy",
+        type=float,
+        default=0.0035,
+        help="entropy coefficient; scaled down because eight branch entropies are summed",
+    )
     parser.add_argument("--batch-size", type=int, default=50_000)
     parser.add_argument("--minimum-ball-speed", type=float, default=0.0)
     parser.add_argument("--maximum-ball-speed", type=float, default=300.0)
@@ -30,8 +35,13 @@ def main():
     parser.add_argument("--car-away-probability", type=float, default=0.0)
     parser.add_argument("--timeout-seconds", type=float, default=20.0)
     parser.add_argument(
+        "--enable-air-actions",
+        action="store_true",
+        help="apply yaw, pitch, roll, and jump outputs (leave disabled for ground parity)",
+    )
+    parser.add_argument(
         "--checkpoint-dir",
-        default="training/checkpoints/stage-03a-3d-observations",
+        default="training/checkpoints/stage-03b-multidiscrete-ground",
     )
     args = parser.parse_args()
     if args.transfer_from is not None and not args.no_resume:
@@ -53,6 +63,7 @@ def main():
         maximum_car_speed=args.maximum_car_speed,
         car_away_probability=args.car_away_probability,
         timeout_seconds=args.timeout_seconds,
+        enable_air_actions=args.enable_air_actions,
     )
     learner = Learner(
         env_factory,
@@ -79,7 +90,7 @@ def main():
         log_to_wandb=False,
     )
     if args.transfer_from is not None:
-        transfer_stage_2c_to_3a_weights(learner, args.transfer_from)
+        transfer_stage_3a_to_3b_weights(learner, args.transfer_from)
     learner.learn()
 
 

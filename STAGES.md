@@ -132,8 +132,12 @@ stage's evaluation tests on unseen randomized episodes.
 ## Stage 3B — Jumping, Flipping, and Recovery
 
 - **Purpose:** Learn basic mechanical movement beyond driving.
-- **New actions:** Jump, double jump, forward flip, diagonal flips, air pitch, air
-  yaw, air roll, boost, and powerslide combinations from a curated lookup table.
+- **Controller:** Replace the curated lookup table with eight categorical heads
+  for throttle, steer, yaw, pitch, roll, jump, boost, and handbrake. The 21
+  logits compactly represent 1,944 simultaneous control combinations.
+- **Ground-parity phase:** Transfer Stage 3A feature layers and critic, initialize
+  the factorized output, and mask yaw, pitch, roll, and jump until the new
+  controller matches Stage 3A ground performance.
 - **Training scenarios:**
   - Low bouncing balls
   - Balls above hood height
@@ -148,6 +152,8 @@ stage's evaluation tests on unseen randomized episodes.
   and unnecessary jump frequency.
 - **Graduation target:** Reliable low-ball touches, at least 90% useful landings, and
   faster long-distance interceptions than Stage 3A.
+- **Status:** MultiDiscrete ground-parity implementation complete; training and
+  evaluation remain before jump is enabled.
 
 ## Stage 4A — Open-Net Shooting
 

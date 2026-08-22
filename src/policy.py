@@ -1,7 +1,16 @@
 from pathlib import Path
+import sys
 
 import numpy as np
 from rlbot.agents.base_agent import SimpleControllerState
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from control_scheme import (
+    BRANCH_SIZES,
+    LEGACY_ACTIONS,
+    decode_multidiscrete,
+    logits_to_multidiscrete,
+)
 
 
 OBS_SIZE = 31
@@ -10,22 +19,6 @@ POLICY_LAYERS = (256, 256)
 
 # RLGym/RocketSim controller order:
 # throttle, steer, yaw, pitch, roll, jump, boost, handbrake
-ACTIONS = np.asarray([
-    [1, 0, 0, 0, 0, 0, 0, 0],    # forward
-    [-1, 0, 0, 0, 0, 0, 0, 0],   # reverse
-    [1, -1, 0, 0, 0, 0, 0, 0],   # forward + left
-    [1, 1, 0, 0, 0, 0, 0, 0],    # forward + right
-    [0, 0, 0, 0, 0, 0, 0, 0],    # coast
-    [-1, -1, 0, 0, 0, 0, 0, 0],   # reverse + left
-    [-1, 1, 0, 0, 0, 0, 0, 0],   # reverse + right
-    [1, -1, 0, 0, 0, 0, 0, 1],   # forward + left + powerslide
-    [1, 1, 0, 0, 0, 0, 0, 1],    # forward + right + powerslide
-    [1, 0, 0, 0, 0, 0, 1, 0],   # forward + boost
-    [1, -1, 0, 0, 0, 0, 1, 0],   # forward + left + boost
-    [1, 1, 0, 0, 0, 0, 1, 0],   # forward + right + boost
-], dtype=np.float32)
-
-
 def build_obs(car, ball) -> np.ndarray:
     pitch = float(car.physics.rotation.pitch)
     yaw = float(car.physics.rotation.yaw)
@@ -86,8 +79,12 @@ def build_obs(car, ball) -> np.ndarray:
     ], dtype=np.float32)
 
 
-def controls_from_action(action: int) -> SimpleControllerState:
-    values = ACTIONS[int(action)]
+def controls_from_action(action, enable_air_actions=False) -> SimpleControllerState:
+    action_array = np.asarray(action)
+    if action_array.ndim == 0:
+        values = LEGACY_ACTIONS[int(action_array)]
+    else:
+        values = decode_multidiscrete(action_array, enable_air_actions)
 
     controls = SimpleControllerState()
     controls.throttle = float(values[0])
@@ -142,10 +139,10 @@ class PolicyRunner:
                 weights_only=True,
             )
             input_count = int(state_dict["model.0.weight"].shape[1])
-            action_count = int(state_dict["model.4.weight"].shape[0])
-            if input_count > OBS_SIZE or action_count > len(ACTIONS):
+            output_count = int(state_dict["model.4.weight"].shape[0])
+            if input_count > OBS_SIZE or output_count not in (12, int(BRANCH_SIZES.sum())):
                 raise ValueError(
-                    f"checkpoint requires {input_count} observations and {action_count} actions"
+                    f"checkpoint requires {input_count} observations and {output_count} outputs"
                 )
 
             class DiscretePolicy(nn.Module):
@@ -156,25 +153,27 @@ class PolicyRunner:
                     for width in POLICY_LAYERS:
                         layers += [nn.Linear(previous, width), nn.ReLU()]
                         previous = width
-                    layers += [
-                        nn.Linear(previous, output_count),
-                        nn.Softmax(dim=-1),
-                    ]
+                    layers.append(nn.Linear(previous, output_count))
+                    if output_count != int(BRANCH_SIZES.sum()):
+                        layers.append(nn.Softmax(dim=-1))
                     self.model = nn.Sequential(*layers)
 
-            self.policy = DiscretePolicy(input_count, action_count)
+            self.policy = DiscretePolicy(input_count, output_count)
             self.policy.load_state_dict(state_dict)
             self.policy.eval()
             self.checkpoint = checkpoint
             self.input_count = input_count
+            self.multidiscrete = output_count == int(BRANCH_SIZES.sum())
         except Exception as exc:
             self.policy = None
             self.error = str(exc)
 
-    def act(self, observation: np.ndarray) -> int:
+    def act(self, observation: np.ndarray):
         import torch
         with torch.no_grad():
-            probabilities = self.policy.model(
+            output = self.policy.model(
                 torch.as_tensor(observation[:self.input_count], dtype=torch.float32)
             )
-        return int(torch.argmax(probabilities).item())
+        if not self.multidiscrete:
+            return int(torch.argmax(output).item())
+        return logits_to_multidiscrete(output.cpu().numpy())
