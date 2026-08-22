@@ -16,6 +16,13 @@ def main():
     parser.add_argument("--minimum-ball-speed", type=float, default=0.0)
     parser.add_argument("--maximum-ball-speed", type=float, default=300.0)
     parser.add_argument("--stationary-probability", type=float, default=0.25)
+    parser.add_argument("--minimum-spawn-distance", type=float, default=900.0)
+    parser.add_argument("--maximum-spawn-distance", type=float, default=3500.0)
+    parser.add_argument("--ball-away-probability", type=float, default=0.0)
+    parser.add_argument("--minimum-car-speed", type=float, default=0.0)
+    parser.add_argument("--maximum-car-speed", type=float, default=0.0)
+    parser.add_argument("--car-away-probability", type=float, default=0.0)
+    parser.add_argument("--timeout-seconds", type=float, default=20.0)
     parser.add_argument(
         "--checkpoint-dir",
         default="training/checkpoints/stage-02b-moving-ball",
@@ -31,6 +38,13 @@ def main():
         minimum_ball_speed=args.minimum_ball_speed,
         maximum_ball_speed=args.maximum_ball_speed,
         stationary_probability=args.stationary_probability,
+        minimum_spawn_distance=args.minimum_spawn_distance,
+        maximum_spawn_distance=args.maximum_spawn_distance,
+        ball_away_probability=args.ball_away_probability,
+        minimum_car_speed=args.minimum_car_speed,
+        maximum_car_speed=args.maximum_car_speed,
+        car_away_probability=args.car_away_probability,
+        timeout_seconds=args.timeout_seconds,
     )
     learner = Learner(
         env_factory,

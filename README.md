@@ -86,6 +86,11 @@ The evaluator provides four scenario groups:
 | `slow` | 1–300 uu/s |
 | `medium` | 300–700 uu/s |
 | `fast` | 700–1,200 uu/s |
+| `high_speed` | 1,200–2,000 uu/s, 10 s timeout |
+| `escaping` | 700–1,600 uu/s, moving away, distant start, 8 s timeout |
+| `adverse_momentum` | Car starts moving away at 800–1,600 uu/s |
+| `combined_challenge` | Achievable escaping ball and adverse car momentum |
+| `extreme` | Combined stress test with a 5 s timeout |
 
 Evaluate a saved Stage 2A checkpoint on any group:
 
@@ -105,5 +110,20 @@ the Stage 2B evaluation suite: 97.9% stationary, 98.1% slow, 98.2% medium, and
 98.1% fast interception success over 1,000 episodes per group. This means
 further Stage 2B training should be justified by a harder metric or scenario,
 not success rate alone.
+
+The harder evaluation suite provides that distinction:
+
+| Scenario | Success | Mean interception time |
+|---|---:|---:|
+| `high_speed` | 98.1% | 4.47 s |
+| `escaping` | 94.0% | 5.35 s |
+| `adverse_momentum` | 94.0% | 4.68 s |
+| `combined_challenge` | 91.5% | 5.81 s |
+| `extreme` | 2.5% | 4.58 s among successes |
+
+`combined_challenge` is the useful next training target because its ball speed
+remains below the unboosted car's approximate maximum throttle speed. The
+`extreme` scenario is diagnostic only: balls can exceed the car's speed, making
+some episodes physically infeasible without boost.
 
 Add `src/bot.cfg` to RLBot GUI to play the bot.

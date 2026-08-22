@@ -71,6 +71,12 @@ class RandomMovingBallAndCar(StateMutator):
         minimum_ball_speed=0.0,
         maximum_ball_speed=300.0,
         stationary_probability=0.25,
+        minimum_spawn_distance=900.0,
+        maximum_spawn_distance=3500.0,
+        ball_away_probability=0.0,
+        minimum_car_speed=0.0,
+        maximum_car_speed=0.0,
+        car_away_probability=0.0,
     ):
         if minimum_ball_speed < 0:
             raise ValueError("minimum_ball_speed must be non-negative")
@@ -78,14 +84,63 @@ class RandomMovingBallAndCar(StateMutator):
             raise ValueError("maximum_ball_speed must be >= minimum_ball_speed")
         if not 0 <= stationary_probability <= 1:
             raise ValueError("stationary_probability must be between 0 and 1")
+        if minimum_spawn_distance < 0:
+            raise ValueError("minimum_spawn_distance must be non-negative")
+        if maximum_spawn_distance < minimum_spawn_distance:
+            raise ValueError("maximum_spawn_distance must be >= minimum_spawn_distance")
+        if not 0 <= ball_away_probability <= 1:
+            raise ValueError("ball_away_probability must be between 0 and 1")
+        if minimum_car_speed < 0:
+            raise ValueError("minimum_car_speed must be non-negative")
+        if maximum_car_speed < minimum_car_speed:
+            raise ValueError("maximum_car_speed must be >= minimum_car_speed")
+        if not 0 <= car_away_probability <= 1:
+            raise ValueError("car_away_probability must be between 0 and 1")
         self.minimum_ball_speed = minimum_ball_speed
         self.maximum_ball_speed = maximum_ball_speed
         self.stationary_probability = stationary_probability
+        self.minimum_spawn_distance = minimum_spawn_distance
+        self.maximum_spawn_distance = maximum_spawn_distance
+        self.ball_away_probability = ball_away_probability
+        self.minimum_car_speed = minimum_car_speed
+        self.maximum_car_speed = maximum_car_speed
+        self.car_away_probability = car_away_probability
 
     def apply(self, state, shared_info):
         ball_x = random.uniform(-3000, 3000)
         ball_y = random.uniform(-4000, 4000)
         state.ball.position = np.asarray([ball_x, ball_y, common_values.BALL_RESTING_HEIGHT], dtype=np.float32)
+        reference_car_position = None
+        for car in state.cars.values():
+            angle = random.uniform(-math.pi, math.pi)
+            distance = random.uniform(
+                self.minimum_spawn_distance,
+                self.maximum_spawn_distance,
+            )
+            car_x = float(np.clip(ball_x + math.cos(angle) * distance, -3500, 3500))
+            car_y = float(np.clip(ball_y + math.sin(angle) * distance, -4500, 4500))
+            car.physics.position = np.asarray([car_x, car_y, 17], dtype=np.float32)
+            if reference_car_position is None:
+                reference_car_position = car.physics.position[:2].copy()
+
+            car_speed = random.uniform(self.minimum_car_speed, self.maximum_car_speed)
+            if car_speed > 0 and random.random() < self.car_away_probability:
+                car_direction = math.atan2(car_y - ball_y, car_x - ball_x)
+            else:
+                car_direction = random.uniform(-math.pi, math.pi)
+            car.physics.euler_angles = np.asarray([0, car_direction, 0], dtype=np.float32)
+            car.physics.linear_velocity = np.asarray(
+                [
+                    math.cos(car_direction) * car_speed,
+                    math.sin(car_direction) * car_speed,
+                    0.0,
+                ],
+                dtype=np.float32,
+            )
+            car.physics.angular_velocity = np.zeros(3, dtype=np.float32)
+            car.boost_amount = 0
+            car.on_ground = True
+
         if random.random() < self.stationary_probability:
             ball_speed = 0.0
         else:
@@ -94,27 +149,26 @@ class RandomMovingBallAndCar(StateMutator):
                 self.maximum_ball_speed,
             )
 
-        ball_direction = random.uniform(-math.pi, math.pi)
+        if (
+            reference_car_position is not None
+            and random.random() < self.ball_away_probability
+        ):
+            ball_direction = math.atan2(
+                ball_y - reference_car_position[1],
+                ball_x - reference_car_position[0],
+            )
+        else:
+            ball_direction = random.uniform(-math.pi, math.pi)
 
-        state.ball.linear_velocity = np.asarray([
-            math.cos(ball_direction) * ball_speed,
-            math.sin(ball_direction) * ball_speed,
-            0.0,
-        ], dtype=np.float32)
-
+        state.ball.linear_velocity = np.asarray(
+            [
+                math.cos(ball_direction) * ball_speed,
+                math.sin(ball_direction) * ball_speed,
+                0.0,
+            ],
+            dtype=np.float32,
+        )
         state.ball.angular_velocity = np.zeros(3, dtype=np.float32)
-
-        for car in state.cars.values():
-            angle = random.uniform(-math.pi, math.pi)
-            distance = random.uniform(900, 3500)
-            car_x = float(np.clip(ball_x + math.cos(angle) * distance, -3500, 3500))
-            car_y = float(np.clip(ball_y + math.sin(angle) * distance, -4500, 4500))
-            car.physics.position = np.asarray([car_x, car_y, 17], dtype=np.float32)
-            car.physics.euler_angles = np.asarray([0, random.uniform(-math.pi, math.pi), 0], dtype=np.float32)
-            car.physics.linear_velocity = np.zeros(3, dtype=np.float32)
-            car.physics.angular_velocity = np.zeros(3, dtype=np.float32)
-            car.boost_amount = 0
-            car.on_ground = True
 
 
 class TouchCondition(DoneCondition):
@@ -149,6 +203,13 @@ def build_env(
     minimum_ball_speed=0.0,
     maximum_ball_speed=300.0,
     stationary_probability=0.25,
+    minimum_spawn_distance=900.0,
+    maximum_spawn_distance=3500.0,
+    ball_away_probability=0.0,
+    minimum_car_speed=0.0,
+    maximum_car_speed=0.0,
+    car_away_probability=0.0,
+    timeout_seconds=20.0,
 ):
     from rlgym.api import RLGym
     from rlgym.rocket_league.action_parsers import RepeatAction
@@ -164,13 +225,19 @@ def build_env(
                 minimum_ball_speed=minimum_ball_speed,
                 maximum_ball_speed=maximum_ball_speed,
                 stationary_probability=stationary_probability,
+                minimum_spawn_distance=minimum_spawn_distance,
+                maximum_spawn_distance=maximum_spawn_distance,
+                ball_away_probability=ball_away_probability,
+                minimum_car_speed=minimum_car_speed,
+                maximum_car_speed=maximum_car_speed,
+                car_away_probability=car_away_probability,
             ),
         ),
         obs_builder=BallFollowerObs(),
         action_parser=RepeatAction(GroundActionParser(), repeats=action_repeat),
         reward_fn=FollowAndTouchReward(),
         termination_cond=TouchCondition(),
-        truncation_cond=TimeoutCondition(timeout_seconds=20),
+        truncation_cond=TimeoutCondition(timeout_seconds=timeout_seconds),
         transition_engine=RocketSimEngine(),
     )
     return RLGymV2GymWrapper(env)

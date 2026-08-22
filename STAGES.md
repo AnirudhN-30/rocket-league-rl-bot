@@ -76,6 +76,10 @@ stage's evaluation tests on unseen randomized episodes.
 - **Graduation target:** At least 95% stationary, 90% slow, and 80% medium-speed
   success without losing Stage 2A performance.
 - **Checkpoint compatibility:** Resume the best Stage 2A nine-action checkpoint.
+- **Challenge suite after graduation:** Evaluate shorter timeouts, distant starts,
+  escaping balls, and adverse initial car momentum. Treat scenarios where the
+  ball exceeds the unboosted car's speed as diagnostic rather than fair training
+  targets.
 
 ## Stage 2C — Boosted Ground Driving
 
