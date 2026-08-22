@@ -2,7 +2,7 @@ param(
     [ValidateRange(1, 100000)]
     [int]$Episodes = 1000,
 
-    [string]$CheckpointDirectory = "training/checkpoints/stage-03a-3d-observations"
+    [string]$CheckpointDirectory = "training/checkpoints/stage-03b-multidiscrete-ground"
 )
 
 $ErrorActionPreference = "Stop"
@@ -46,7 +46,7 @@ $targets = [ordered]@{
 }
 
 $timestamp = Get-Date -Format "yyyyMMdd-HHmmss"
-$resultDirectory = Join-Path $projectRoot "results\stage-3a\$timestamp"
+$resultDirectory = Join-Path $projectRoot "results\stage-3b-ground\$timestamp"
 New-Item -ItemType Directory -Path $resultDirectory -Force | Out-Null
 
 $rows = @()
@@ -89,6 +89,16 @@ try {
             SuccessPercent            = [math]::Round($successRate * 100, 2)
             TargetPercent             = [math]::Round($target * 100, 2)
             Passed                    = $successRate -ge $target
+            ForwardPercent            = [math]::Round([double]$metrics.control_usage.throttle.forward * 100, 2)
+            ReversePercent            = [math]::Round([double]$metrics.control_usage.throttle.reverse * 100, 2)
+            BoostPercent              = [math]::Round([double]$metrics.control_usage.boost.on * 100, 2)
+            HandbrakePercent          = [math]::Round([double]$metrics.control_usage.handbrake.on * 100, 2)
+            ReverseBoostPercent       = [math]::Round([double]$metrics.reverse_plus_boost_rate * 100, 2)
+            ControlChangesPerSecond   = [math]::Round([double]$metrics.control_changes_per_second, 3)
+            SteeringReversalsPerSecond = [math]::Round([double]$metrics.steering_reversals_per_second, 3)
+            UniqueCombinations        = [int]$metrics.unique_control_combinations
+            MaskedRequestPercent      = [math]::Round([double]$metrics.requested_masked_control_rate * 100, 2)
+            AppliedJumpPercent        = [math]::Round([double]$metrics.applied_jump_rate * 100, 2)
             AverageInterceptionSeconds = if ($null -eq $averageSeconds) {
                 $null
             } else {
@@ -107,7 +117,7 @@ $rows | Export-Csv -LiteralPath $csvPath -NoTypeInformation -Encoding utf8
 $rows | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $jsonPath -Encoding utf8
 
 Write-Host ""
-Write-Host "=== Stage 3A Summary ===" -ForegroundColor Green
+Write-Host "=== Stage 3B Ground-Parity Summary ===" -ForegroundColor Green
 $rows | Format-Table -AutoSize
 
 $requiredScenariosPassed = @(
@@ -115,9 +125,9 @@ $requiredScenariosPassed = @(
 ).Count -eq 0
 
 if ($requiredScenariosPassed) {
-    Write-Host "All Stage 3A targets passed." -ForegroundColor Green
+    Write-Host "All Stage 3B ground targets passed." -ForegroundColor Green
 } else {
-    Write-Host "One or more Stage 3A targets need improvement." -ForegroundColor Yellow
+    Write-Host "One or more Stage 3B ground targets need improvement." -ForegroundColor Yellow
 }
 
 Write-Host ""
