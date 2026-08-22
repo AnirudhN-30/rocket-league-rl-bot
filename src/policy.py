@@ -79,12 +79,21 @@ class PolicyRunner:
         self._load()
 
     def _find_checkpoint(self):
-        base = self.root / "training" / "checkpoints" / "ball-follower-v2-ppo"
-        if not base.exists():
-            return None
-        candidates = [p for p in base.iterdir() if p.is_dir() and p.name.isdigit()
-                      and (p / "PPO_POLICY.pt").exists()]
-        return max(candidates, key=lambda p: int(p.name)) if candidates else None
+        checkpoint_root = self.root / "training" / "checkpoints"
+        for folder_name in ("stage-02b-moving-ball", "ball-follower-v2-ppo"):
+            base = checkpoint_root / folder_name
+            if not base.exists():
+                continue
+            candidates = [
+                path
+                for path in base.iterdir()
+                if path.is_dir()
+                and path.name.isdigit()
+                and (path / "PPO_POLICY.pt").exists()
+            ]
+            if candidates:
+                return max(candidates, key=lambda path: int(path.name))
+        return None
 
     def _load(self):
         checkpoint = self._find_checkpoint()
@@ -95,13 +104,21 @@ class PolicyRunner:
             import torch
             import torch.nn as nn
 
-            layers = []
-            previous = OBS_SIZE
-            for width in POLICY_LAYERS:
-                layers += [nn.Linear(previous, width), nn.ReLU()]
-                previous = width
-            layers += [nn.Linear(previous, len(ACTIONS)), nn.Softmax(dim=-1)]
-            self.policy = nn.Sequential(*layers)
+            class DiscretePolicy(nn.Module):
+                def __init__(self):
+                    super().__init__()
+                    layers = []
+                    previous = OBS_SIZE
+                    for width in POLICY_LAYERS:
+                        layers += [nn.Linear(previous, width), nn.ReLU()]
+                        previous = width
+                    layers += [
+                        nn.Linear(previous, len(ACTIONS)),
+                        nn.Softmax(dim=-1),
+                    ]
+                    self.model = nn.Sequential(*layers)
+
+            self.policy = DiscretePolicy()
             self.policy.load_state_dict(torch.load(checkpoint / "PPO_POLICY.pt", map_location="cpu", weights_only=True))
             self.policy.eval()
             self.checkpoint = checkpoint
@@ -112,5 +129,7 @@ class PolicyRunner:
     def act(self, observation: np.ndarray) -> int:
         import torch
         with torch.no_grad():
-            probabilities = self.policy(torch.as_tensor(observation, dtype=torch.float32))
+            probabilities = self.policy.model(
+                torch.as_tensor(observation, dtype=torch.float32)
+            )
         return int(torch.argmax(probabilities).item())

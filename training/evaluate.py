@@ -12,6 +12,28 @@ from environment import ACTIONS, OBS_SIZE, build_env
 
 POLICY_LAYERS = (256, 256)
 SECONDS_PER_STEP = 8 / 120
+SCENARIOS = {
+    "stationary": {
+        "minimum_ball_speed": 0.0,
+        "maximum_ball_speed": 0.0,
+        "stationary_probability": 1.0,
+    },
+    "slow": {
+        "minimum_ball_speed": 1.0,
+        "maximum_ball_speed": 300.0,
+        "stationary_probability": 0.0,
+    },
+    "medium": {
+        "minimum_ball_speed": 300.0,
+        "maximum_ball_speed": 700.0,
+        "stationary_probability": 0.0,
+    },
+    "fast": {
+        "minimum_ball_speed": 700.0,
+        "maximum_ball_speed": 1200.0,
+        "stationary_probability": 0.0,
+    },
+}
 
 
 def latest_checkpoint(root: Path) -> Path:
@@ -26,7 +48,14 @@ def latest_checkpoint(root: Path) -> Path:
     return max(candidates, key=lambda path: int(path.name))
 
 
-def evaluate(episodes: int, random_policy: bool = False, seed: int = 12345) -> dict:
+def evaluate(
+    episodes: int,
+    scenario: str,
+    checkpoint_dir: Path,
+    random_policy: bool = False,
+    seed: int = 12345,
+) -> dict:
+    scenario_settings = SCENARIOS[scenario]
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
@@ -34,12 +63,12 @@ def evaluate(episodes: int, random_policy: bool = False, seed: int = 12345) -> d
     policy = None
 
     if not random_policy:
-        checkpoint = latest_checkpoint(Path("training/checkpoints/ball-follower-v2-ppo"))
+        checkpoint = latest_checkpoint(checkpoint_dir)
         policy = DiscreteFF(OBS_SIZE, len(ACTIONS), POLICY_LAYERS, "cpu")
         policy.load_state_dict(torch.load(checkpoint / "PPO_POLICY.pt", map_location="cpu", weights_only=True))
         policy.eval()
 
-    env = build_env()
+    env = build_env(**scenario_settings)
     successes = 0
     total_success_steps = 0
     action_counts = np.zeros(len(ACTIONS), dtype=np.int64)
@@ -67,9 +96,16 @@ def evaluate(episodes: int, random_policy: bool = False, seed: int = 12345) -> d
     action_total = max(int(action_counts.sum()), 1)
     return {
         "policy": "random baseline" if random_policy else f"checkpoint {checkpoint.name}",
+        "scenario": scenario,
+        "minimum_ball_speed": scenario_settings["minimum_ball_speed"],
+        "maximum_ball_speed": scenario_settings["maximum_ball_speed"],
         "episodes": episodes,
+        "interception_success_rate": success_rate,
         "touch_success_rate": success_rate,
         "timeout_rate": 1.0 - success_rate,
+        "average_seconds_to_interception": (
+            total_success_steps / successes * SECONDS_PER_STEP if successes else None
+        ),
         "average_seconds_to_touch": (
             total_success_steps / successes * SECONDS_PER_STEP if successes else None
         ),
@@ -91,8 +127,26 @@ def main():
     parser = argparse.ArgumentParser(description="Measure ball-touch performance on unseen random starts.")
     parser.add_argument("--episodes", type=int, default=100)
     parser.add_argument("--random", action="store_true", help="evaluate random actions as a baseline")
+    parser.add_argument(
+        "--scenario",
+        choices=SCENARIOS.keys(),
+        default="stationary",
+        help="ball-speed scenario to evaluate",
+    )
+    parser.add_argument(
+        "--checkpoint-dir",
+        type=Path,
+        default=Path("training/checkpoints/stage-02b-moving-ball"),
+        help="directory containing numeric PPO checkpoint folders",
+    )
     args = parser.parse_args()
-    print(json.dumps(evaluate(args.episodes, args.random), indent=2))
+    metrics = evaluate(
+        episodes=args.episodes,
+        scenario=args.scenario,
+        checkpoint_dir=args.checkpoint_dir,
+        random_policy=args.random,
+    )
+    print(json.dumps(metrics, indent=2))
 
 
 if __name__ == "__main__":

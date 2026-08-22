@@ -65,12 +65,43 @@ class BallFollowerObs(ObsBuilder):
         return {agent: planar_observation(state.cars[agent].physics, state.ball) for agent in agents}
 
 
-class RandomBallAndCar(StateMutator):
+class RandomMovingBallAndCar(StateMutator):
+    def __init__(
+        self,
+        minimum_ball_speed=0.0,
+        maximum_ball_speed=300.0,
+        stationary_probability=0.25,
+    ):
+        if minimum_ball_speed < 0:
+            raise ValueError("minimum_ball_speed must be non-negative")
+        if maximum_ball_speed < minimum_ball_speed:
+            raise ValueError("maximum_ball_speed must be >= minimum_ball_speed")
+        if not 0 <= stationary_probability <= 1:
+            raise ValueError("stationary_probability must be between 0 and 1")
+        self.minimum_ball_speed = minimum_ball_speed
+        self.maximum_ball_speed = maximum_ball_speed
+        self.stationary_probability = stationary_probability
+
     def apply(self, state, shared_info):
         ball_x = random.uniform(-3000, 3000)
         ball_y = random.uniform(-4000, 4000)
         state.ball.position = np.asarray([ball_x, ball_y, common_values.BALL_RESTING_HEIGHT], dtype=np.float32)
-        state.ball.linear_velocity = np.zeros(3, dtype=np.float32)
+        if random.random() < self.stationary_probability:
+            ball_speed = 0.0
+        else:
+            ball_speed = random.uniform(
+                self.minimum_ball_speed,
+                self.maximum_ball_speed,
+            )
+
+        ball_direction = random.uniform(-math.pi, math.pi)
+
+        state.ball.linear_velocity = np.asarray([
+            math.cos(ball_direction) * ball_speed,
+            math.sin(ball_direction) * ball_speed,
+            0.0,
+        ], dtype=np.float32)
+
         state.ball.angular_velocity = np.zeros(3, dtype=np.float32)
 
         for car in state.cars.values():
@@ -113,7 +144,12 @@ class FollowAndTouchReward(RewardFunction):
         return rewards
 
 
-def build_env(action_repeat=8):
+def build_env(
+    action_repeat=8,
+    minimum_ball_speed=0.0,
+    maximum_ball_speed=300.0,
+    stationary_probability=0.25,
+):
     from rlgym.api import RLGym
     from rlgym.rocket_league.action_parsers import RepeatAction
     from rlgym.rocket_league.done_conditions import TimeoutCondition
@@ -122,7 +158,14 @@ def build_env(action_repeat=8):
     from rlgym_ppo.util import RLGymV2GymWrapper
 
     env = RLGym(
-        state_mutator=MutatorSequence(FixedTeamSizeMutator(blue_size=1, orange_size=0), RandomBallAndCar()),
+        state_mutator=MutatorSequence(
+            FixedTeamSizeMutator(blue_size=1, orange_size=0),
+            RandomMovingBallAndCar(
+                minimum_ball_speed=minimum_ball_speed,
+                maximum_ball_speed=maximum_ball_speed,
+                stationary_probability=stationary_probability,
+            ),
+        ),
         obs_builder=BallFollowerObs(),
         action_parser=RepeatAction(GroundActionParser(), repeats=action_repeat),
         reward_fn=FollowAndTouchReward(),

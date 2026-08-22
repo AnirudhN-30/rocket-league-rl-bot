@@ -1,8 +1,9 @@
 # Ball Follower RL V2
 
-A sequential reinforcement-learning Rocket League project. V2 currently
-implements Stage 2A of the [development roadmap](STAGES.md): expanded ground
-controls for reaching a randomly positioned stationary ball.
+A sequential reinforcement-learning Rocket League project. The
+`stage-2b-moving-ball` branch implements moving-ball interception from the
+[development roadmap](STAGES.md), building on Stage 2A's expanded ground
+controls.
 
 Its checkpoints and RLBot identity are isolated from the working V1 bot.
 
@@ -27,7 +28,8 @@ second at 120 Hz.
 ## Training setup
 
 - One upright car and no opponent.
-- The car and stationary ground ball are randomized every episode.
+- The car and ground ball are randomized every episode.
+- Stage 2B can mix stationary balls with configurable random planar velocity.
 - Episodes end on the first ball touch or after 20 simulated seconds.
 - Reward is distance progress toward the ball, a small time penalty, and a
   large first-touch reward.
@@ -73,5 +75,35 @@ were not selected by the deterministic policy in this stationary-ball task;
 reverse-steering actions accounted for part of its behavior. Stage 2B will
 introduce moving balls to test interception and the expanded controls under
 more demanding conditions.
+
+## Stage 2B scenarios
+
+The evaluator provides four scenario groups:
+
+| Scenario | Ball speed |
+|---|---:|
+| `stationary` | 0 uu/s |
+| `slow` | 1–300 uu/s |
+| `medium` | 300–700 uu/s |
+| `fast` | 700–1,200 uu/s |
+
+Evaluate a saved Stage 2A checkpoint on any group:
+
+```powershell
+..\rocket\.venv-training\Scripts\python.exe training\evaluate.py --scenario slow --episodes 1000 --checkpoint-dir training/checkpoints/ball-follower-v2-ppo
+```
+
+Stage 2B training uses an isolated checkpoint directory and retains stationary
+episodes to reduce forgetting:
+
+```powershell
+..\rocket\.venv-training\Scripts\python.exe training\train.py --timesteps 8000000 --processes 8 --minimum-ball-speed 0 --maximum-ball-speed 300 --stationary-probability 0.25 --checkpoint-dir training/checkpoints/stage-02b-moving-ball
+```
+
+The Stage 2A checkpoint at 5,000,129 timesteps already generalized strongly in
+the Stage 2B evaluation suite: 97.9% stationary, 98.1% slow, 98.2% medium, and
+98.1% fast interception success over 1,000 episodes per group. This means
+further Stage 2B training should be justified by a harder metric or scenario,
+not success rate alone.
 
 Add `src/bot.cfg` to RLBot GUI to play the bot.

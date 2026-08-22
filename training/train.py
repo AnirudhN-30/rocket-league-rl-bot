@@ -1,4 +1,5 @@
 import argparse
+from functools import partial
 from pathlib import Path
 
 from environment import build_env
@@ -12,13 +13,27 @@ def main():
     parser.add_argument("--learning-rate", type=float, default=3e-4)
     parser.add_argument("--entropy", type=float, default=0.01)
     parser.add_argument("--batch-size", type=int, default=50_000)
+    parser.add_argument("--minimum-ball-speed", type=float, default=0.0)
+    parser.add_argument("--maximum-ball-speed", type=float, default=300.0)
+    parser.add_argument("--stationary-probability", type=float, default=0.25)
+    parser.add_argument(
+        "--checkpoint-dir",
+        default="training/checkpoints/stage-02b-moving-ball",
+    )
     args = parser.parse_args()
 
     from rlgym_ppo import Learner
-    checkpoint_dir = Path("training/checkpoints/ball-follower-v2-ppo")
+    checkpoint_dir = Path(args.checkpoint_dir)
     checkpoint_dir.mkdir(parents=True, exist_ok=True)
-    learner = Learner(
+
+    env_factory = partial(
         build_env,
+        minimum_ball_speed=args.minimum_ball_speed,
+        maximum_ball_speed=args.maximum_ball_speed,
+        stationary_probability=args.stationary_probability,
+    )
+    learner = Learner(
+        env_factory,
         n_proc=args.processes,
         min_inference_size=max(1, args.processes // 2),
         checkpoints_save_folder=str(checkpoint_dir),
