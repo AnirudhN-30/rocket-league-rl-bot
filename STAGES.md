@@ -124,9 +124,10 @@ stage's evaluation tests on unseen randomized episodes.
   observation representation.
 - **Reason for this stage:** Separate the observation change from the jump-action
   change so representation problems are easier to detect.
-- **Status:** Implemented with 31 observations and the existing 12 actions.
-  Stage 2C actor and critic weights can be transferred while the 15 appended
-  input columns initialize to zero. Training and graduation evaluation remain.
+- **Status:** Completed at checkpoint `2000188` after 2,000,188 timesteps.
+  Success remained within one percentage point of Stage 2C in every evaluation
+  scenario and interception time generally improved. The 31-input policy
+  preserved boost behavior and is the graduation checkpoint for Stage 3B.
 
 ## Stage 3B — Jumping, Flipping, and Recovery
 

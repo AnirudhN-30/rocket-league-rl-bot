@@ -270,4 +270,30 @@ Stage 3A passes if success remains within one percentage point of Stage 2C,
 mean interception time remains within 5%, and all 31 values stay finite. Stage
 3A does not add jumping; that belongs to Stage 3B after representation parity.
 
+### Stage 3A graduation result
+
+Checkpoint `2000188` completed 2,000,188 timesteps and passed Stage 3A. It has
+a `(256, 31)` actor input layer and a `(12, 256)` output layer.
+
+| Scenario | Stage 2C success/time | Stage 3A success/time |
+|---|---:|---:|
+| `stationary` | 97.4% / 1.864 s | 97.5% / 1.850 s |
+| `slow` | 97.8% / 1.879 s | 97.9% / 1.869 s |
+| `medium` | 98.2% / 2.009 s | 98.2% / 1.989 s |
+| `fast` | 98.2% / 2.374 s | 98.2% / 2.340 s |
+| `escaping` | 94.5% / 3.351 s | 94.4% / 3.352 s |
+| `adverse_momentum` | 94.2% / 3.387 s | 94.6% / 3.307 s |
+| `combined_challenge` | 94.6% / 3.940 s | 94.2% / 3.831 s |
+
+Success stayed within one percentage point in every scenario and interception
+time generally improved. Boost usage also stayed close to the Stage 2C policy,
+showing that the representation expansion did not erase learned driving. The
+height, vertical-velocity, orientation, angular-velocity, and ground-contact
+columns developed nonzero weights. Jump and double-jump columns remained zero
+because those flags never change in the ground-only Stage 3A environment.
+
+The hard challenge scenarios remain diagnostic and slightly below their strict
+95% thresholds; Stage 3A graduation measures parity with Stage 2C. Preserve
+checkpoint `2000188` as the input to Stage 3B.
+
 Add `src/bot.cfg` to RLBot GUI to play the bot.
