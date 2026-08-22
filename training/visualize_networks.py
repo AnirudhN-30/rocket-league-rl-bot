@@ -76,7 +76,8 @@ def main() -> None:
     args = parser.parse_args()
 
     write_run(args.log_dir, "stage_2b", observation_size=15, action_count=9)
-    write_run(args.log_dir, "stage_2c", observation_size=16, action_count=12)
+    write_run(args.log_dir, "stage_2c_baseline", observation_size=16, action_count=12)
+    write_run(args.log_dir, "stage_2c_gentle", observation_size=16, action_count=16)
 
     print(f"TensorBoard network logs written to: {args.log_dir.resolve()}")
     print("Compare the stage_2b and stage_2c runs in the GRAPHS and TEXT tabs.")

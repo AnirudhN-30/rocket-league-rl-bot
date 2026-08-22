@@ -105,6 +105,11 @@ stage's evaluation tests on unseen randomized episodes.
   compatible hidden weights requires a migration script; normal resume is invalid.
 - **Status:** Next stage. Preserve both the 8M and 10M Stage 2B checkpoints before
   changing observations or actions.
+- **Gentle-steering experiment:** A 16-action variant learned `+/-0.35`
+  steering, but stationary steering reversals increased from 0.880/s to
+  1.392/s and interception slowed by 3.3%. It is retained as a negative result;
+  the 12-action transfer checkpoint `5000444` remains the preferred Stage 2C
+  policy.
 
 ## Stage 3A — Full 3D Car Awareness
 

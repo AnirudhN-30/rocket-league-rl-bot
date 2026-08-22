@@ -89,6 +89,11 @@ try {
             SuccessPercent            = [math]::Round($successRate * 100, 2)
             TargetPercent             = [math]::Round($target * 100, 2)
             Passed                    = $successRate -ge $target
+            SteeringReversalsPerSecond = [math]::Round([double]$metrics.steering_reversals_per_second, 3)
+            CenteredReversalsPerSecond = [math]::Round([double]$metrics.centered_steering_reversals_per_second, 3)
+            SteeringVariationPerSecond = [math]::Round([double]$metrics.steering_total_variation_per_second, 3)
+            FullSteerPercent           = [math]::Round([double]$metrics.full_steer_usage * 100, 2)
+            GentleSteerPercent         = [math]::Round([double]$metrics.gentle_steer_usage * 100, 2)
             AverageInterceptionSeconds = if ($null -eq $averageSeconds) {
                 $null
             } else {

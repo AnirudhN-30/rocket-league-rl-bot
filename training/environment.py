@@ -22,6 +22,10 @@ ACTIONS = np.asarray([
     [1, 0, 0, 0, 0, 0, 1, 0],   # forward + boost
     [1, -1, 0, 0, 0, 0, 1, 0],   # forward + left + boost
     [1, 1, 0, 0, 0, 0, 1, 0],   # forward + right + boost
+    [1, -0.35, 0, 0, 0, 0, 0, 0],  # forward + gentle left
+    [1, 0.35, 0, 0, 0, 0, 0, 0],   # forward + gentle right
+    [1, -0.35, 0, 0, 0, 0, 1, 0],  # forward + gentle left + boost
+    [1, 0.35, 0, 0, 0, 0, 1, 0],   # forward + gentle right + boost
 ], dtype=np.float32)
 
 

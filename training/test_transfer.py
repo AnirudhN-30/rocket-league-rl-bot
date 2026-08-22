@@ -16,7 +16,7 @@ def state_dict(observation_size, action_count):
 
 old_policy = state_dict(15, 9)
 old_value = state_dict(15, 1)
-new_policy = state_dict(16, 12)
+new_policy = state_dict(16, 16)
 new_value = state_dict(16, 1)
 
 migrate_state_dicts(old_policy, old_value, new_policy, new_value)
@@ -38,6 +38,6 @@ policy_logits = torch.nn.functional.linear(
     torch.zeros(1, 256), new_policy["model.4.weight"], new_policy["model.4.bias"]
 )
 assert test_observation.shape == (1, 16)
-assert policy_logits.shape == (1, 12)
+assert policy_logits.shape == (1, 16)
 
-print("Transfer test passed: copied Stage 2B tensors and valid 16-input/12-output shapes.")
+print("Transfer test passed: copied Stage 2B tensors and valid 16-input/16-output shapes.")

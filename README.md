@@ -1,15 +1,20 @@
 # Ball Follower RL V2
 
+> **Conclusion: this gentle-steering model is not the best current policy.**
+> It learned the new actions but reversed steering more frequently and became
+> slower. Use Stage 2C transfer checkpoint `5000444` as the preferred policy;
+> preserve gentle checkpoint `4000380` as an informative experiment.
+
 A sequential reinforcement-learning Rocket League project. The
-`stage-2b-moving-ball` branch implements moving-ball interception from the
-[development roadmap](STAGES.md), building on Stage 2A's expanded ground
-controls.
+`stage-2c-gentle-steering` branch tests whether partial steering reduces
+zigzagging in the boosted moving-ball policy from the
+[development roadmap](STAGES.md).
 
 Its checkpoints and RLBot identity are isolated from the working V1 bot.
 
 ## Action space
 
-The policy has exactly nine discrete actions:
+The experimental policy has 16 discrete actions:
 
 0. Forward
 1. Reverse
@@ -20,8 +25,15 @@ The policy has exactly nine discrete actions:
 6. Reverse + steer right
 7. Forward + steer left + powerslide
 8. Forward + steer right + powerslide
+9. Forward + boost
+10. Forward + steer left + boost
+11. Forward + steer right + boost
+12. Forward + gentle left (`-0.35`)
+13. Forward + gentle right (`+0.35`)
+14. Forward + gentle left + boost
+15. Forward + gentle right + boost
 
-There is no boost, jump, or aerial control yet. An action is held for eight
+There is no jump or aerial control yet. An action is held for eight
 simulation ticks, giving the policy approximately 15 decisions per simulated
 second at 120 Hz.
 
@@ -212,5 +224,28 @@ rate, average interception time, boost-action usage, and how many timesteps each
 approach needs to reach its best result. One run per approach is educational,
 but several runs with different random seeds are required before concluding
 that one initialization method is generally better.
+
+## Gentle-steering experiment conclusion
+
+This branch appended four `+/-0.35` steering actions without changing the
+indices of the original 12 actions. Checkpoint `4000380` was initialized from
+the transfer baseline and evaluated over 1,000 seeded stationary-ball episodes:
+
+| Metric | Transfer `5000444` | Gentle `4000380` | Result |
+|---|---:|---:|---|
+| Success | 97.4% | 97.4% | unchanged |
+| Mean interception time | 1.864 s | 1.926 s | 3.3% slower |
+| Steering reversals/second | 0.880 | 1.392 | 58.2% worse |
+| Centered reversals/second | 0.720 | 1.278 | 77.5% worse |
+| Steering variation/second | 2.924 | 2.815 | 3.7% better |
+| Full-steer usage | 61.15% | 61.68% | unchanged |
+| Gentle-steer usage | 0% | 19.86% | learned |
+
+The new actions reduced steering-change magnitude slightly but increased how
+often the policy switched direction. Difficult-scenario success improved by
+only 0.2 to 0.5 percentage points, while every scenario became slower. The
+experiment therefore does not replace the transfer baseline. A future attempt
+should measure lateral trajectory amplitude and expose yaw/angular velocity to
+the policy so it can recognize existing rotation.
 
 Add `src/bot.cfg` to RLBot GUI to play the bot.

@@ -23,6 +23,10 @@ ACTIONS = np.asarray([
     [1, 0, 0, 0, 0, 0, 1, 0],   # forward + boost
     [1, -1, 0, 0, 0, 0, 1, 0],   # forward + left + boost
     [1, 1, 0, 0, 0, 0, 1, 0],   # forward + right + boost
+    [1, -0.35, 0, 0, 0, 0, 0, 0],  # forward + gentle left
+    [1, 0.35, 0, 0, 0, 0, 0, 0],   # forward + gentle right
+    [1, -0.35, 0, 0, 0, 0, 1, 0],  # forward + gentle left + boost
+    [1, 0.35, 0, 0, 0, 0, 1, 0],   # forward + gentle right + boost
 ], dtype=np.float32)
 
 
@@ -110,8 +114,19 @@ class PolicyRunner:
             import torch
             import torch.nn as nn
 
+            state_dict = torch.load(
+                checkpoint / "PPO_POLICY.pt",
+                map_location="cpu",
+                weights_only=True,
+            )
+            action_count = int(state_dict["model.4.weight"].shape[0])
+            if action_count > len(ACTIONS):
+                raise ValueError(
+                    f"checkpoint requires {action_count} actions, but only {len(ACTIONS)} are defined"
+                )
+
             class DiscretePolicy(nn.Module):
-                def __init__(self):
+                def __init__(self, output_count):
                     super().__init__()
                     layers = []
                     previous = OBS_SIZE
@@ -119,13 +134,13 @@ class PolicyRunner:
                         layers += [nn.Linear(previous, width), nn.ReLU()]
                         previous = width
                     layers += [
-                        nn.Linear(previous, len(ACTIONS)),
+                        nn.Linear(previous, output_count),
                         nn.Softmax(dim=-1),
                     ]
                     self.model = nn.Sequential(*layers)
 
-            self.policy = DiscretePolicy()
-            self.policy.load_state_dict(torch.load(checkpoint / "PPO_POLICY.pt", map_location="cpu", weights_only=True))
+            self.policy = DiscretePolicy(action_count)
+            self.policy.load_state_dict(state_dict)
             self.policy.eval()
             self.checkpoint = checkpoint
         except Exception as exc:

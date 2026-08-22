@@ -6,13 +6,17 @@ import torch
 OLD_OBSERVATION_SIZE = 15
 NEW_OBSERVATION_SIZE = 16
 OLD_ACTION_COUNT = 9
-NEW_ACTION_COUNT = 12
+NEW_ACTION_COUNT = 16
 
 # Each new boost action begins with the behavior of its non-boost equivalent.
 BOOST_ACTION_SOURCES = {
     9: 0,   # forward + boost <- forward
     10: 2,  # forward-left + boost <- forward-left
     11: 3,  # forward-right + boost <- forward-right
+    12: 2,  # gentle left <- forward-left
+    13: 3,  # gentle right <- forward-right
+    14: 2,  # gentle boost left <- forward-left
+    15: 3,  # gentle boost right <- forward-right
 }
 
 
