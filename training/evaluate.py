@@ -173,6 +173,9 @@ def evaluate(
             "reverse_right": float(action_counts[6] / action_total),
             "powerslide_left": float(action_counts[7] / action_total),
             "powerslide_right": float(action_counts[8] / action_total),
+            "boost_forward": float(action_counts[9] / action_total),
+            "boost_forward_left": float(action_counts[10] / action_total),
+            "boost_forward_right": float(action_counts[11] / action_total),
         },
     }
 

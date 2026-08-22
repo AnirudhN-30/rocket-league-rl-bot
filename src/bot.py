@@ -8,13 +8,25 @@ from policy import ACTION_REPEAT_TICKS, PolicyRunner, build_obs, controls_from_a
 
 class BallFollowerBot(BaseAgent):
     def initialize_agent(self):
-        self.runner = PolicyRunner(Path(__file__).resolve().parent.parent)
+        checkpoint_folder = (
+            "stage-02c-transfer"
+            if "transfer" in self.name.lower()
+            else "stage-02c-scratch"
+        )
+        self.runner = PolicyRunner(
+            Path(__file__).resolve().parent.parent,
+            checkpoint_folder,
+        )
         self.ticks_left = 0
         self.controls = SimpleControllerState()
         if self.runner.policy is None:
             self.logger.warning("Using heuristic until training completes: %s", self.runner.error)
         else:
-            self.logger.info("Loaded checkpoint %s", self.runner.checkpoint.name)
+            self.logger.info(
+                "Loaded %s checkpoint %s",
+                checkpoint_folder,
+                self.runner.checkpoint.name,
+            )
 
     def get_output(self, packet):
         car = packet.game_cars[self.index]

@@ -3,13 +3,19 @@ from functools import partial
 from pathlib import Path
 
 from environment import build_env
+from transfer_stage_2b import transfer_stage_2b_weights
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Train the 9-action ball follower with PPO.")
+    parser = argparse.ArgumentParser(description="Train the 12-action boosted ball follower with PPO.")
     parser.add_argument("--timesteps", type=int, default=5_000_000)
     parser.add_argument("--processes", type=int, default=8)
     parser.add_argument("--no-resume", action="store_true")
+    parser.add_argument(
+        "--transfer-from",
+        type=Path,
+        help="Stage 2B numeric checkpoint folder used only to initialize Stage 2C weights",
+    )
     parser.add_argument("--learning-rate", type=float, default=3e-4)
     parser.add_argument("--entropy", type=float, default=0.01)
     parser.add_argument("--batch-size", type=int, default=50_000)
@@ -25,9 +31,11 @@ def main():
     parser.add_argument("--timeout-seconds", type=float, default=20.0)
     parser.add_argument(
         "--checkpoint-dir",
-        default="training/checkpoints/stage-02b-moving-ball",
+        default="training/checkpoints/stage-02c-boost",
     )
     args = parser.parse_args()
+    if args.transfer_from is not None and not args.no_resume:
+        parser.error("--transfer-from requires --no-resume so incompatible optimizers are not loaded")
 
     from rlgym_ppo import Learner
     checkpoint_dir = Path(args.checkpoint_dir)
@@ -70,6 +78,8 @@ def main():
         standardize_obs=False,
         log_to_wandb=False,
     )
+    if args.transfer_from is not None:
+        transfer_stage_2b_weights(learner, args.transfer_from)
     learner.learn()
 
 

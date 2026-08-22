@@ -14,7 +14,10 @@ stationary_env = build_env(
     stationary_probability=1.0,
 )
 observations = stationary_env.reset()
+assert OBS_SIZE == 16, OBS_SIZE
+assert len(ACTIONS) == 12, len(ACTIONS)
 assert observations.shape == (1, OBS_SIZE), observations.shape
+assert observations[0, 15] == 1.0, observations[0, 15]
 assert current_ball_speed(stationary_env) == 0.0
 
 for action in range(len(ACTIONS)):

@@ -8,7 +8,7 @@ from rlgym.rocket_league import common_values
 from rlgym.rocket_league.api import GameState
 
 
-OBS_SIZE = 15
+OBS_SIZE = 16
 ACTIONS = np.asarray([
     [1, 0, 0, 0, 0, 0, 0, 0],    # forward
     [-1, 0, 0, 0, 0, 0, 0, 0],   # reverse
@@ -19,20 +19,24 @@ ACTIONS = np.asarray([
     [-1, 1, 0, 0, 0, 0, 0, 0],   # reverse + right
     [1, -1, 0, 0, 0, 0, 0, 1],   # forward + left + powerslide
     [1, 1, 0, 0, 0, 0, 0, 1],    # forward + right + powerslide
+    [1, 0, 0, 0, 0, 0, 1, 0],   # forward + boost
+    [1, -1, 0, 0, 0, 0, 1, 0],   # forward + left + boost
+    [1, 1, 0, 0, 0, 0, 1, 0],   # forward + right + boost
 ], dtype=np.float32)
 
 
-def planar_observation(car, ball):
-    car_pos = car.position[:2]
+def planar_observation(car_physics, ball, boost_amount):
+    car_pos = car_physics.position[:2]
     ball_pos = ball.position[:2]
-    car_vel = car.linear_velocity[:2]
+    car_vel = car_physics.linear_velocity[:2]
     ball_vel = ball.linear_velocity[:2]
-    forward = car.forward[:2]
+    forward = car_physics.forward[:2]
     forward = forward / max(float(np.linalg.norm(forward)), 1e-6)
     right = np.asarray([-forward[1], forward[0]], dtype=np.float32)
     relative = ball_pos - car_pos
     distance = float(np.linalg.norm(relative))
     direction = relative / max(distance, 1e-6)
+    car_boost = boost_amount / 100.0
     return np.asarray([
         relative[0] / 4096, relative[1] / 5120, distance / 6500,
         np.dot(direction, forward), np.dot(direction, right),
@@ -40,6 +44,7 @@ def planar_observation(car, ball):
         np.dot(car_vel, forward) / 2300, np.dot(car_vel, right) / 2300,
         ball_vel[0] / 6000, ball_vel[1] / 6000,
         forward[0], forward[1], car_pos[0] / 4096, car_pos[1] / 5120,
+        car_boost,
     ], dtype=np.float32)
 
 
@@ -62,7 +67,14 @@ class BallFollowerObs(ObsBuilder):
         pass
 
     def build_obs(self, agents, state, shared_info):
-        return {agent: planar_observation(state.cars[agent].physics, state.ball) for agent in agents}
+        return {
+            agent: planar_observation(
+                state.cars[agent].physics,
+                state.ball,
+                state.cars[agent].boost_amount,
+            )
+            for agent in agents
+        }
 
 
 class RandomMovingBallAndCar(StateMutator):
@@ -138,7 +150,7 @@ class RandomMovingBallAndCar(StateMutator):
                 dtype=np.float32,
             )
             car.physics.angular_velocity = np.zeros(3, dtype=np.float32)
-            car.boost_amount = 0
+            car.boost_amount = 100
             car.on_ground = True
 
         if random.random() < self.stationary_probability:

@@ -160,4 +160,57 @@ physically unreachable long-distance interceptions possible. Stage 2C changes
 both the observation and action dimensions, so its policy cannot be resumed
 normally from a Stage 2B checkpoint.
 
+## Visualize the Stage 2B to Stage 2C network change
+
+Install the updated training dependencies, export both computation graphs, and
+start TensorBoard:
+
+```powershell
+..\rocket\.venv-training\Scripts\python.exe -m pip install -r requirements-training.txt
+..\rocket\.venv-training\Scripts\python.exe training\visualize_networks.py
+..\rocket\.venv-training\Scripts\python.exe -m tensorboard.main --logdir training/logs/network-comparison
+```
+
+Open `http://localhost:6006` and compare the `stage_2b` and `stage_2c` runs.
+The **Graphs** tab displays the two policy networks. The **Text** tab provides a
+layer-by-layer shape table, while **Time Series** shows observation count,
+action count, and total parameter count. Stage 2B is `15 -> 256 -> 256 -> 9`;
+Stage 2C is `16 -> 256 -> 256 -> 12`.
+
+## Compare Stage 2C from scratch with weight transfer
+
+Use separate checkpoint directories and otherwise identical settings. First
+train a randomly initialized Stage 2C policy:
+
+```powershell
+..\rocket\.venv-training\Scripts\python.exe training\train.py `
+  --no-resume `
+  --checkpoint-dir training/checkpoints/stage-02c-scratch `
+  --timesteps 5000000 `
+  --processes 16
+```
+
+Then train a policy initialized from the final Stage 2B checkpoint:
+
+```powershell
+..\rocket\.venv-training\Scripts\python.exe training\train.py `
+  --no-resume `
+  --transfer-from training/checkpoints/stage-02b-moving-ball/10000583 `
+  --checkpoint-dir training/checkpoints/stage-02c-transfer `
+  --timesteps 5000000 `
+  --processes 16
+```
+
+`--no-resume` is required for the transfer run. Compatible policy and critic
+weights are copied, while PPO optimizer state and Stage 2C timestep counters
+start fresh. The new boost input initially has zero weight. Each new boost
+action is initialized from its matching non-boost action so PPO can explore the
+new control without discarding learned steering.
+
+Evaluate both runs with the same scenarios and episode count. Compare success
+rate, average interception time, boost-action usage, and how many timesteps each
+approach needs to reach its best result. One run per approach is educational,
+but several runs with different random seeds are required before concluding
+that one initialization method is generally better.
+
 Add `src/bot.cfg` to RLBot GUI to play the bot.

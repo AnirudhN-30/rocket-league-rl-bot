@@ -4,7 +4,7 @@ import numpy as np
 from rlbot.agents.base_agent import SimpleControllerState
 
 
-OBS_SIZE = 15
+OBS_SIZE = 16
 ACTION_REPEAT_TICKS = 8
 POLICY_LAYERS = (256, 256)
 
@@ -20,6 +20,9 @@ ACTIONS = np.asarray([
     [-1, 1, 0, 0, 0, 0, 0, 0],   # reverse + right
     [1, -1, 0, 0, 0, 0, 0, 1],   # forward + left + powerslide
     [1, 1, 0, 0, 0, 0, 0, 1],    # forward + right + powerslide
+    [1, 0, 0, 0, 0, 0, 1, 0],   # forward + boost
+    [1, -1, 0, 0, 0, 0, 1, 0],   # forward + left + boost
+    [1, 1, 0, 0, 0, 0, 1, 0],   # forward + right + boost
 ], dtype=np.float32)
 
 
@@ -34,6 +37,8 @@ def build_obs(car, ball) -> np.ndarray:
     relative = ball_pos - car_pos
     distance = float(np.linalg.norm(relative))
     direction = relative / max(distance, 1e-6)
+    # RLBot's live PlayerInfo packet calls this field `boost` (0 to 100).
+    car_boost = car.boost / 100.0
 
     return np.asarray([
         relative[0] / 4096,
@@ -51,6 +56,7 @@ def build_obs(car, ball) -> np.ndarray:
         forward[1],
         car_pos[0] / 4096,
         car_pos[1] / 5120,
+        car_boost,
     ], dtype=np.float32)
 
 
@@ -71,8 +77,9 @@ def controls_from_action(action: int) -> SimpleControllerState:
 
 
 class PolicyRunner:
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, checkpoint_folder: str):
         self.root = root
+        self.checkpoint_folder = checkpoint_folder
         self.policy = None
         self.checkpoint = None
         self.error = None
@@ -80,25 +87,24 @@ class PolicyRunner:
 
     def _find_checkpoint(self):
         checkpoint_root = self.root / "training" / "checkpoints"
-        for folder_name in ("stage-02b-moving-ball", "ball-follower-v2-ppo"):
-            base = checkpoint_root / folder_name
-            if not base.exists():
-                continue
-            candidates = [
-                path
-                for path in base.iterdir()
-                if path.is_dir()
-                and path.name.isdigit()
-                and (path / "PPO_POLICY.pt").exists()
-            ]
-            if candidates:
-                return max(candidates, key=lambda path: int(path.name))
-        return None
+        base = checkpoint_root / self.checkpoint_folder
+        if not base.exists():
+            return None
+        candidates = [
+            path
+            for path in base.iterdir()
+            if path.is_dir()
+            and path.name.isdigit()
+            and (path / "PPO_POLICY.pt").exists()
+        ]
+        if not candidates:
+            return None
+        return max(candidates, key=lambda path: int(path.name))
 
     def _load(self):
         checkpoint = self._find_checkpoint()
         if checkpoint is None:
-            self.error = "no trained checkpoint found"
+            self.error = f"no trained checkpoint found in {self.checkpoint_folder}"
             return
         try:
             import torch
